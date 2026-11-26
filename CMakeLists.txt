@@ -5,15 +5,58 @@ if(POLICY CMP0177)
 	cmake_policy(SET CMP0177 NEW)
 endif()
 
-# The version comes from version.txt, as major.minor.patch
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" tegu_version LIMIT_COUNT 1)
-string(STRIP "${tegu_version}" tegu_version)
-if(NOT tegu_version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
-	message(FATAL_ERROR "version.txt must hold a version such as 1.2.3, not \"${tegu_version}\"")
+# The version comes from version.txt: major.minor.patch, then nothing for a release, -dev for the
+# builds between releases, or -beta.N or -rc.N for a prerelease. See RELEASING.md.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/version.txt" tegu_version_full LIMIT_COUNT 1)
+string(STRIP "${tegu_version_full}" tegu_version_full)
+if(NOT tegu_version_full MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)(-(dev|beta\\.[0-9]+|rc\\.[0-9]+))?$")
+	message(FATAL_ERROR "version.txt must hold a version such as 1.2.3, 1.2.3-dev, 1.2.3-beta.1 or 1.2.3-rc.1, not \"${tegu_version_full}\"")
 endif()
+set(tegu_version "${CMAKE_MATCH_1}")
+set(tegu_stage "${CMAKE_MATCH_3}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS version.txt)
 
+# The stage as the player compares versions: dev, beta and rc builds come before the release
+set(tegu_stage_kind 3)
+set(tegu_stage_number 0)
+set(tegu_file_flags 0) # the exe's file properties, which Explorer shows as a prerelease
+if(NOT tegu_stage STREQUAL "")
+	set(tegu_file_flags VS_FF_PRERELEASE)
+endif()
+if(tegu_stage STREQUAL "dev")
+	set(tegu_stage_kind 0)
+elseif(tegu_stage MATCHES "^beta\\.([0-9]+)$")
+	set(tegu_stage_kind 1)
+	set(tegu_stage_number ${CMAKE_MATCH_1})
+elseif(tegu_stage MATCHES "^rc\\.([0-9]+)$")
+	set(tegu_stage_kind 2)
+	set(tegu_stage_number ${CMAKE_MATCH_1})
+endif()
+
 project(tegumediaplayer VERSION ${tegu_version} LANGUAGES CXX RC)
+
+# What the player shows as its version. A dev build adds the commit it was configured at, which a
+# release doesn't need.
+set(tegu_version_display "${tegu_version_full}")
+if(tegu_stage STREQUAL "dev")
+	find_package(Git QUIET)
+	if(GIT_FOUND)
+		execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=7 HEAD
+			WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+			OUTPUT_VARIABLE tegu_commit OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE tegu_commit_result ERROR_QUIET)
+		execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --git-path logs/HEAD
+			WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+			OUTPUT_VARIABLE tegu_commit_log OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+		if(tegu_commit_result EQUAL 0 AND NOT tegu_commit STREQUAL "")
+			string(APPEND tegu_version_display "+${tegu_commit}")
+			# The reflog changes with each commit and checkout, so the hash follows them
+			if(tegu_commit_log)
+				cmake_path(ABSOLUTE_PATH tegu_commit_log BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+				set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${tegu_commit_log}")
+			endif()
+		endif()
+	endif()
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -134,7 +177,10 @@ file(CONFIGURE OUTPUT "${generated_dir}/version.hpp" CONTENT "#pragma once
 #define TEGU_VERSION_MAJOR ${PROJECT_VERSION_MAJOR}
 #define TEGU_VERSION_MINOR ${PROJECT_VERSION_MINOR}
 #define TEGU_VERSION_PATCH ${PROJECT_VERSION_PATCH}
-#define TEGU_VERSION_STRING \"${PROJECT_VERSION}\"
+#define TEGU_VERSION_STAGE ${tegu_stage_kind}
+#define TEGU_VERSION_STAGE_NUMBER ${tegu_stage_number}
+#define TEGU_VERSION_STRING \"${tegu_version_display}\"
+#define TEGU_VERSION_FILE_FLAGS ${tegu_file_flags}
 ")
 
 # Shaders compile to headers with fxc from the Windows SDK
@@ -361,35 +407,43 @@ if(TEGU_SDK)
 	# their names: tegumediaplayer-sdk-1.2.3.zip with everything, and
 	# tegumediaplayer-sdk-1.2.3-without-player.zip without the bin folder
 	set(CPACK_GENERATOR ZIP)
-	set(CPACK_PACKAGE_FILE_NAME tegumediaplayer-sdk-${PROJECT_VERSION})
+	set(CPACK_PACKAGE_FILE_NAME tegumediaplayer-sdk-${tegu_version_full})
 	include(CPack)
 
 	# One after the other, since CPack runs share a working folder
-	add_custom_target(sdk_zips
-		COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake
-		COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake -D CPACK_ARCHIVE_COMPONENT_INSTALL=ON -D CPACK_COMPONENTS_ALL=sdk -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
-			-D CPACK_PACKAGE_FILE_NAME=tegumediaplayer-sdk-${PROJECT_VERSION}-without-player
-			-D CPACK_ARCHIVE_SDK_FILE_NAME=tegumediaplayer-sdk-${PROJECT_VERSION}-without-player
-		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-		VERBATIM)
-	add_dependencies(sdk_zips tegumediaplayer organya_plugin)
+	if(tegu_stage STREQUAL "dev")
+		add_custom_target(sdk_zips COMMAND "${CMAKE_COMMAND}" -E echo "No zips for a -dev version, so none reaches a release. Set version.txt to the release's version first.")
+	else()
+		add_custom_target(sdk_zips
+			COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake
+			COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake -D CPACK_ARCHIVE_COMPONENT_INSTALL=ON -D CPACK_COMPONENTS_ALL=sdk -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
+				-D CPACK_PACKAGE_FILE_NAME=tegumediaplayer-sdk-${tegu_version_full}-without-player
+				-D CPACK_ARCHIVE_SDK_FILE_NAME=tegumediaplayer-sdk-${tegu_version_full}-without-player
+			WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+			VERBATIM)
+		add_dependencies(sdk_zips tegumediaplayer organya_plugin)
+	endif()
 else()
 	# The distribution in a zip in the build folder, tegumediaplayer-1.2.3.zip, which unpacks into a
 	# folder of that name. The player depends on the plugins that come with it.
 	set(CPACK_GENERATOR ZIP)
-	set(CPACK_PACKAGE_FILE_NAME tegumediaplayer-${PROJECT_VERSION})
+	set(CPACK_PACKAGE_FILE_NAME tegumediaplayer-${tegu_version_full})
 	include(CPack)
-	add_custom_target(dist_zip
-		COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake
-		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-		VERBATIM)
-	add_dependencies(dist_zip tegumediaplayer)
+	if(tegu_stage STREQUAL "dev")
+		add_custom_target(dist_zip COMMAND "${CMAKE_COMMAND}" -E echo "No zip for a -dev version, so none reaches a release. Set version.txt to the release's version first.")
+	else()
+		add_custom_target(dist_zip
+			COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake
+			WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+			VERBATIM)
+		add_dependencies(dist_zip tegumediaplayer)
+	endif()
 endif()
 
 # Tests run without showing any window
 enable_testing()
 set(programs tegumediaplayer tegu_seek_bench tegu_bar_snapshot)
-foreach(subject IN ITEMS about_window app_state app_state_file audio_tap chroma_siting clock control_bar dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_files group_list info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resource_text settings_file shared_texture text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
+foreach(subject IN ITEMS about_window app_state app_state_file audio_tap chroma_siting clock control_bar dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resource_text settings_file shared_texture text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
 	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
 	tegu_target_defaults(${subject}_test)
 	target_include_directories(${subject}_test PRIVATE tests)

@@ -1,63 +1,12 @@
 # Tegu Media Player
 
-A small media player for Windows, built on FFmpeg, with hardware decoding and exact seeking.
+A fast plugin-based media player for Windows.
 
-## Building
+## Leading "Features"
 
-You need Visual Studio 2022 with the C++ workload, CMake 3.25 or newer, and Ninja.
-
-Fetch the newest FFmpeg release build (LGPL, shared DLLs) into `third_party/ffmpeg`:
-
-```powershell
-.\tools\fetch_ffmpeg.ps1
-```
-
-Then build from a Visual Studio developer prompt:
-
-```powershell
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build
-```
-
-The first configure downloads nlohmann/json and pugixml, so it needs a network connection.
-
-The version lives in `version.txt`.
-
-## Tests
-
-```powershell
-ctest --test-dir build --output-on-failure
-```
-
-The `asan` preset builds and runs them with AddressSanitizer:
-
-```powershell
-cmake --preset asan
-cmake --build --preset asan
-ctest --preset asan
-```
-
-## Distribution build
-
-The `dist` preset puts an optimized build of the player, the FFmpeg DLLs, the plugins that come with
-the player and the license notices into the `dist` folder. It runs on 64-bit Windows 10 version 1703
-or later and on Windows 11 without installing anything. The build also makes
-`tegumediaplayer-<version>.zip` in the build folder, which holds the same files.
-
-```powershell
-cmake --preset dist
-cmake --build --preset dist
-```
-
-## Plugin SDK
-
-The `sdk` preset puts the plugin SDK into the `dist-sdk` folder, with its own `README.md` on how to
-build a plugin, and into zips in `build\sdk`.
-
-```powershell
-cmake --preset sdk
-cmake --build --preset sdk
-```
+- Quick startup times.
+- Quick seeking that doesn't break playback.
+- Seamless looping.
 
 ## Using it
 
@@ -120,6 +69,11 @@ marker named `loopStart`, to a marker named `loopEnd`. Without those, the whole 
 The OpenMPT plugin plays tracker modules, such as `.mod`, `.xm`, `.it` and `.s3m` files, with
 libopenmpt. A module with several songs shows them as sub-tracks.
 
+### VGM
+
+The VGM plugin plays the sound chip logs of video games, such as `.vgm`, `.vgz`, `.s98`, `.dro` and
+`.gym` files, with libvgm.
+
 ### PMD
 
 The PMD plugin plays `.m`, `.m2` and `.mz` songs of Professional Music Driver by Masahiro Kajihara.
@@ -149,6 +103,63 @@ Then from a normal one:
 .\tools\register_file_types.ps1 -ReplaceVlc
 ```
 
+## Building
+
+You need Visual Studio 2022 with the C++ workload, CMake 3.25 or newer, and Ninja.
+
+Fetch the newest FFmpeg release build (LGPL, shared DLLs) into `third_party/ffmpeg`:
+
+```powershell
+.\tools\fetch_ffmpeg.ps1
+```
+
+Then build from a Visual Studio developer prompt:
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build
+```
+
+The first configure downloads nlohmann/json and pugixml, so it needs a network connection.
+
+The version lives in `version.txt`.
+
+## Distribution build
+
+The `dist` preset puts an optimized build of the player, the FFmpeg DLLs, the plugins that come with
+the player and the license notices into the `dist` folder. It runs on 64-bit Windows 10 version 1703
+or later and on Windows 11 without installing anything. The build also makes
+`tegumediaplayer-<version>.zip` in the build folder, which holds the same files.
+
+```powershell
+cmake --preset dist
+cmake --build --preset dist
+```
+
+## Plugin SDK
+
+The `sdk` preset puts the plugin SDK into the `dist-sdk` folder, with its own `README.md` on how to
+build a plugin, and into zips in `build\sdk`.
+
+```powershell
+cmake --preset sdk
+cmake --build --preset sdk
+```
+
+## Tests
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+The `asan` preset builds and runs them with AddressSanitizer:
+
+```powershell
+cmake --preset asan
+cmake --build --preset asan
+ctest --preset asan
+```
+
 ## Seek benchmark
 
 `tegu_seek_bench` reports how long opening and seeking a file take, and whether frame steps and
@@ -166,14 +177,6 @@ the memory it uses.
 
 ```powershell
 .\tools\make_test_clips.ps1
-```
-
-## Icon
-
-`res/app.ico` is built from `res/icon.png` with `tools/make_icon.py`, which needs Pillow:
-
-```powershell
-py tools\make_icon.py res\icon.png res\app.ico
 ```
 
 ## License
@@ -198,6 +201,9 @@ The OpenMPT plugin uses libopenmpt (https://lib.openmpt.org/libopenmpt/) by the 
 Developers and Contributors under the BSD 3-Clause License, whose text ships as
 `licenses/libopenmpt.txt`. libopenmpt includes miniz under the MIT License, whose text ships as
 `licenses/miniz.txt`, minimp3 under CC0, and stb_vorbis in the public domain.
+
+The VGM plugin uses zlib by Jean-loup Gailly and Mark Adler under the zlib License, whose text ships
+as `licenses/zlib.txt`.
 
 The PMD plugin uses the PMD driver of foo_input_pmd by Peter Stuer
 (https://github.com/stuerp/foo_input_pmd), which is based on PMDWin by C60 and Masahiro Kajihara,

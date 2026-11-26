@@ -301,9 +301,11 @@ std::vector<playlist_item> main_window::items_from(const std::vector<std::filesy
 			continue;
 		}
 		std::optional<std::vector<playlist_item>> listed = find_playlist_format(path) ? read_playlist(path) : std::nullopt;
-		if (listed)
+		if (listed) {
+			for (playlist_item& item : *listed)
+				item.playlist = path.wstring();
 			items.insert(items.end(), std::make_move_iterator(listed->begin()), std::make_move_iterator(listed->end()));
-		else
+		} else
 			items.push_back({path.wstring()});
 	}
 	return items;
@@ -322,6 +324,11 @@ void main_window::add_to_playlist(const std::vector<std::filesystem::path>& path
 	update_bar();
 }
 
+std::wstring main_window::current_playlist_file() const {
+	std::optional<size_t> current = m_playlist.current();
+	return current ? m_playlist[*current].playlist : std::wstring();
+}
+
 bool main_window::play_item(size_t index) {
 	if (index >= m_playlist.size())
 		return false;
@@ -332,7 +339,7 @@ bool main_window::play_item(size_t index) {
 	remember_position();
 	m_playlist.set_current(index);
 	int start = m_settings.resume ? resume_position(m_state, location) : 0;
-	m_player->open(location, start, *handler);
+	m_player->open(location, start, *handler, 0, current_playlist_file());
 	m_panel.refresh();
 	update_title();
 	update_bar();
@@ -469,7 +476,7 @@ bool main_window::open_sub_track(int index) {
 	std::wstring path = m_player->path();
 	if (path.empty() || index < 0 || index >= m_player->sub_track_count())
 		return false;
-	m_player->open(path, 0, m_player->handler(), index);
+	m_player->open(path, 0, m_player->handler(), index, current_playlist_file());
 	update_title();
 	update_bar();
 	return true;
@@ -658,7 +665,7 @@ LRESULT main_window::handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 				double position = m_player->position();
 				if (*index < ids.size() && !path.empty()) {
 					int sub_track = ids[*index] == m_player->handler() ? m_player->sub_track() : 0;
-					m_player->open(path, std::isnan(position) ? 0.0 : position, ids[*index], sub_track);
+					m_player->open(path, std::isnan(position) ? 0.0 : position, ids[*index], sub_track, current_playlist_file());
 				}
 				update_title();
 				update_bar();

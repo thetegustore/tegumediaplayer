@@ -192,7 +192,7 @@ void plugin_source::publish(const opened_payload& opened) {
 void plugin_source::describe_file() {
 	session& s = m_session;
 	media_info info = m_messages.info(s.path, m_name, s.sub_track);
-	add_folder_cover(info);
+	add_folder_cover(info, s.playlist);
 	s.info = std::make_shared<const media_info>(std::move(info));
 	double duration = m_messages.media().duration;
 	s.duration = duration >= 0 ? duration : NAN;

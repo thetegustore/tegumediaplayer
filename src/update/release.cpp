@@ -30,11 +30,25 @@ bool take_number(std::string_view& text, int& out) {
 }
 
 version current_version() {
-	return {TEGU_VERSION_MAJOR, TEGU_VERSION_MINOR, TEGU_VERSION_PATCH};
+	return {TEGU_VERSION_MAJOR, TEGU_VERSION_MINOR, TEGU_VERSION_PATCH, version_stage(TEGU_VERSION_STAGE), TEGU_VERSION_STAGE_NUMBER};
 }
 
 std::wstring version_text(const version& v) {
-	return std::format(L"{}.{}.{}", v.major, v.minor, v.patch);
+	std::wstring text = std::format(L"{}.{}.{}", v.major, v.minor, v.patch);
+	switch (v.stage) {
+	case version_stage::dev:
+		text += L"-dev";
+		break;
+	case version_stage::beta:
+		text += std::format(L"-beta.{}", v.stage_number);
+		break;
+	case version_stage::rc:
+		text += std::format(L"-rc.{}", v.stage_number);
+		break;
+	case version_stage::release:
+		break;
+	}
+	return text;
 }
 
 std::optional<version> parse_version(std::string_view tag) {
@@ -47,7 +61,22 @@ std::optional<version> parse_version(std::string_view tag) {
 	if (!take_number(tag, v.minor) || !tag.starts_with('.'))
 		return std::nullopt;
 	tag.remove_prefix(1);
-	if (!take_number(tag, v.patch) || !tag.empty())
+	if (!take_number(tag, v.patch))
+		return std::nullopt;
+	if (tag.empty())
+		return v;
+	if (tag == "-dev") {
+		v.stage = version_stage::dev;
+		return v;
+	}
+	if (tag.starts_with("-beta."))
+		v.stage = version_stage::beta;
+	else if (tag.starts_with("-rc."))
+		v.stage = version_stage::rc;
+	else
+		return std::nullopt;
+	tag.remove_prefix(tag.find('.') + 1);
+	if (!take_number(tag, v.stage_number) || !tag.empty())
 		return std::nullopt;
 	return v;
 }

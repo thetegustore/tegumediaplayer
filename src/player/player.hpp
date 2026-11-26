@@ -72,8 +72,8 @@ public:
 	// Starts playing the file at the start position, in seconds from the start of the media, with the
 	// handler: a plugin's ID, or ffmpeg_id for the built-in FFmpeg player. A plugin the player doesn't
 	// have, or no longer uses, leaves the file to FFmpeg. A plugin plays the sub-track of the file, from
-	// 0 on.
-	void open(const std::wstring& path, double start = 0, const std::string& handler = ffmpeg_id, int sub_track = 0);
+	// 0 on. The playlist file the file came from, if any, can give it a cover picture.
+	void open(const std::wstring& path, double start = 0, const std::string& handler = ffmpeg_id, int sub_track = 0, const std::wstring& playlist = {});
 
 	// The handler of the open file, or empty when none is open
 	std::string handler() const;

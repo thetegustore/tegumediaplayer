@@ -92,6 +92,7 @@ struct session {
 	std::wstring path;
 	std::string handler; // the ID of the plugin that plays the file, or ffmpeg_id
 	int sub_track = 0;   // the part of the file that plays, for a plugin
+	std::wstring playlist; // the playlist file the file came from, empty when it didn't come from one
 	double start_position = 0; // seconds into the media where playback starts
 	std::vector<std::string> audio_languages; // the audio track to open first, in order of preference
 	std::atomic<bool> abort = false;

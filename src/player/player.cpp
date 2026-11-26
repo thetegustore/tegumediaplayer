@@ -38,7 +38,7 @@ player::~player() {
 	m_visualizer.reset();
 }
 
-void player::open(const std::wstring& path, double start, const std::string& handler, int sub_track) {
+void player::open(const std::wstring& path, double start, const std::string& handler, int sub_track, const std::wstring& playlist) {
 	close();
 	std::vector<std::string> languages;
 	{
@@ -47,6 +47,7 @@ void player::open(const std::wstring& path, double start, const std::string& han
 	}
 	auto s = std::make_shared<session>(path, start, std::move(languages), [this] { wake_presenter(); });
 	s->sub_track = std::max(sub_track, 0);
+	s->playlist = playlist;
 	s->source = make_source(*s, handler);
 	{
 		// Under the lock set_speed takes, so a change of speed reaches either this session or the last

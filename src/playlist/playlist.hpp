@@ -15,6 +15,7 @@ struct playlist_item {
 	std::wstring location;           // an absolute file path, or a URL such as an http stream
 	std::wstring title;              // from the playlist file or the media's tags, empty when unknown
 	std::optional<double> duration;  // seconds
+	std::wstring playlist;           // the playlist file the item came from, empty for an item that didn't come from one
 
 	bool operator==(const playlist_item&) const = default;
 };

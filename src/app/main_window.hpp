@@ -111,6 +111,9 @@ private:
 	// file is open
 	void add_to_playlist(const std::vector<std::filesystem::path>& paths);
 
+	// The playlist file the item that plays came from, empty when there is none
+	std::wstring current_playlist_file() const;
+
 	// Plays the playlist's item. Returns false when the user cancels choosing what opens it.
 	bool play_item(size_t index);
 

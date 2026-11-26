@@ -76,3 +76,8 @@ own. One DLL may have several roles.
 Send the DLL from your release build. Others put it in the `plugins` folder next to their
 `tegumediaplayer.exe`. A plugin DLL must be 64-bit. A plugin built with an older or newer SDK still
 works with the player, which leaves out only what one side doesn't know.
+
+The SDK has the version of the player it comes with. A new minor version only adds to the plugin
+interface, and a new major version may change it, so a plugin keeps working with later minor
+versions of the major version it was built for. Before version 1.0, a minor version may still change
+the interface, and its release notes say so.

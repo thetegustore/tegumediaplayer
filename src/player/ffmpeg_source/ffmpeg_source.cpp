@@ -96,7 +96,7 @@ bool ffmpeg_source::open_streams() {
 	if (!m_video_stream && !m_audio_stream)
 		return fail(video_error.empty() ? std::wstring(ui_string(str::ffmpeg_source::no_playable_streams)) : from_utf8(video_error));
 	media_info info = describe_media(ic);
-	add_folder_cover(info);
+	add_folder_cover(info, s.playlist);
 	s.info = std::make_shared<const media_info>(std::move(info));
 
 	if (m_video_stream) {
