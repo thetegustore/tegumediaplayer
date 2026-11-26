@@ -33,6 +33,8 @@ public:
 		m_theme = m_rows.add_choice(ui_string(s::theme_label).data(), choice_names(themes));
 		m_rows.add_heading(ui_string(s::files_heading).data());
 		m_single_instance = m_rows.add_check(ui_string(s::single_instance).data());
+		m_rows.add_heading(ui_string(s::updates_heading).data());
+		m_check_for_updates = m_rows.add_check(ui_string(s::check_for_updates).data());
 	}
 
 	int layout(const RECT& area, HFONT font) override { return m_rows.layout(area, font); }
@@ -43,6 +45,7 @@ public:
 		set_checked(m_remember_window, values.remember_window);
 		set_checked(m_single_instance, values.single_instance);
 		select_value(m_theme, themes, values.theme);
+		set_checked(m_check_for_updates, values.check_for_updates);
 	}
 
 	void store(settings& values) const override {
@@ -50,6 +53,7 @@ public:
 		values.remember_window = checked(m_remember_window);
 		values.single_instance = checked(m_single_instance);
 		values.theme = selected_value(m_theme, themes);
+		values.check_for_updates = checked(m_check_for_updates);
 	}
 
 private:
@@ -58,6 +62,7 @@ private:
 	HWND m_remember_window = nullptr;
 	HWND m_single_instance = nullptr;
 	HWND m_theme = nullptr;
+	HWND m_check_for_updates = nullptr;
 };
 
 }

@@ -38,6 +38,7 @@ enum class command {
 	media_info,
 	codec_info,
 	options,
+	check_for_updates,
 	about,
 };
 

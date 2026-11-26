@@ -41,7 +41,7 @@
 		{
 			"name": "dist",
 			"configurePreset": "dist",
-			"targets": ["install"]
+			"targets": ["install", "dist_zip"]
 		},
 		{
 			"name": "sdk",

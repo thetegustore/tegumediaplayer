@@ -41,7 +41,8 @@ ctest --preset asan
 
 The `dist` preset puts an optimized build of the player, the FFmpeg DLLs, the plugins that come with
 the player and the license notices into the `dist` folder. It runs on 64-bit Windows 10 version 1703
-or later and on Windows 11 without installing anything.
+or later and on Windows 11 without installing anything. The build also makes
+`tegumediaplayer-<version>.zip` in the build folder, which holds the same files.
 
 ```powershell
 cmake --preset dist

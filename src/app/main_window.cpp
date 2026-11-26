@@ -21,12 +21,15 @@
 #include "plugins/file_handlers.hpp"
 #include "resource.h"
 #include "ui_strings.hpp"
+#include "update/release_fetch.hpp"
 #include "util/file_uri.hpp"
 #include "util/text_compare.hpp"
 #include "util/utf8.hpp"
 
 #include <commctrl.h>
 #include <shellapi.h>
+
+#include <thread>
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +66,9 @@ constexpr UINT open_handed_over_message = player::state_message + 1;
 
 // The describer has descriptions of files to take
 constexpr UINT descriptions_message = player::state_message + 2;
+
+// The update check has its answer, in a std::optional<release> the message's lParam owns
+constexpr UINT update_message = player::state_message + 3;
 
 }
 
@@ -236,6 +242,8 @@ bool main_window::create(int show_command) {
 	}
 	ShowWindow(m_hwnd, show_command);
 	SetTimer(m_hwnd, refresh_timer, refresh_interval_ms, nullptr);
+	if (m_settings.check_for_updates)
+		check_for_updates(false);
 	return true;
 }
 
@@ -689,6 +697,10 @@ LRESULT main_window::handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		return TRUE;
 	}
 
+	case update_message:
+		take_update_answer(lp);
+		return 0;
+
 	case open_handed_over_message:
 		// Files handed over together, such as several opened at once from File Explorer, make one
 		// playlist
@@ -994,6 +1006,9 @@ bool main_window::run(command c) {
 	case command::options:
 		show_options();
 		break;
+	case command::check_for_updates:
+		check_for_updates(true);
+		break;
 	case command::about:
 		show_about();
 		break;
@@ -1073,6 +1088,36 @@ void main_window::show_about() {
 	window->apply_theme(m_colors.dark);
 	m_about = std::move(window);
 	m_about->show();
+}
+
+void main_window::check_for_updates(bool announce) {
+	m_update_announce = m_update_announce || announce;
+	if (m_update_check_running)
+		return;
+	m_update_check_running = true;
+	// The thread outlives the window when the player exits before GitHub answers, and then has no one
+	// to tell
+	std::thread([hwnd = m_hwnd] {
+		auto* answer = new std::optional<release>(fetch_latest_release());
+		if (!PostMessageW(hwnd, update_message, 0, reinterpret_cast<LPARAM>(answer)))
+			delete answer;
+	}).detach();
+}
+
+void main_window::take_update_answer(LPARAM answer) {
+	std::unique_ptr<std::optional<release>> latest(reinterpret_cast<std::optional<release>*>(answer));
+	bool announce = std::exchange(m_update_announce, false);
+	m_update_check_running = false;
+	const wchar_t* title = ui_string(str::common::app_name).data();
+	version current = current_version();
+	if (*latest && (*latest)->number > current) {
+		std::wstring text = format_ui_string(str::update_check::newer_release, version_text((*latest)->number), version_text(current));
+		if (MessageBoxW(m_hwnd, text.c_str(), title, MB_YESNO | MB_ICONINFORMATION) == IDYES)
+			ShellExecuteW(m_hwnd, L"open", from_utf8((*latest)->url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+	} else if (announce) {
+		std::wstring text = *latest ? format_ui_string(str::update_check::up_to_date, version_text(current)) : std::wstring(ui_string(str::update_check::failed));
+		MessageBoxW(m_hwnd, text.c_str(), title, MB_OK | (*latest ? MB_ICONINFORMATION : MB_ICONWARNING));
+	}
 }
 
 void main_window::save_settings() {

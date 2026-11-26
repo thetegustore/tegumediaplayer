@@ -97,6 +97,7 @@ constexpr entry entries[] = {
 	{entry::item, s::playlist, command::toggle_playlist},
 
 	{entry::menu, s::help_menu},
+	{entry::item, s::check_for_updates, command::check_for_updates},
 	{entry::item, s::about, command::about},
 };
 

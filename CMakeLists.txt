@@ -22,6 +22,16 @@ if(NOT MSVC)
 	message(FATAL_ERROR "Tegu Media Player builds with MSVC or clang-cl")
 endif()
 
+# Source file paths that end up in the binaries, such as in libopenmpt's source locations, are written
+# relative to the source and build folders, so they don't hold the paths of the machine that built them
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+	add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>"
+		"$<$<COMPILE_LANGUAGE:C,CXX>:/clang:-ffile-prefix-map=${CMAKE_BINARY_DIR}=.>")
+else()
+	add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${CMAKE_SOURCE_DIR}/>"
+		"$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${CMAKE_BINARY_DIR}/>")
+endif()
+
 # Catches reads and writes of freed or out-of-bounds memory, at a cost in speed
 option(TEGU_SANITIZE "Build with AddressSanitizer" OFF)
 if(TEGU_SANITIZE)
@@ -287,10 +297,12 @@ add_library(tegu_app STATIC
 	src/playlist/formats/xspf.cpp
 	src/playlist/playlist.cpp
 	src/playlist/playlist_file.cpp
-	src/settings/settings_file.cpp)
+	src/settings/settings_file.cpp
+	src/update/release.cpp
+	src/update/release_fetch.cpp)
 tegu_target_defaults(tegu_app)
 target_include_directories(tegu_app PRIVATE "${generated_dir}" res)
-target_link_libraries(tegu_app PUBLIC tegu_core nlohmann_json::nlohmann_json pugixml::pugixml comctl32 dwmapi gdiplus shell32 shlwapi uxtheme)
+target_link_libraries(tegu_app PUBLIC tegu_core nlohmann_json::nlohmann_json pugixml::pugixml comctl32 dwmapi gdiplus shell32 shlwapi uxtheme winhttp)
 
 # The resource compiler doesn't report the files a script pulls in, so a new icon wouldn't rebuild
 # the programs without this
@@ -361,12 +373,23 @@ if(TEGU_SDK)
 		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
 		VERBATIM)
 	add_dependencies(sdk_zips tegumediaplayer organya_plugin)
+else()
+	# The distribution in a zip in the build folder, tegumediaplayer-1.2.3.zip, which unpacks into a
+	# folder of that name. The player depends on the plugins that come with it.
+	set(CPACK_GENERATOR ZIP)
+	set(CPACK_PACKAGE_FILE_NAME tegumediaplayer-${PROJECT_VERSION})
+	include(CPack)
+	add_custom_target(dist_zip
+		COMMAND "${CMAKE_CPACK_COMMAND}" --config CPackConfig.cmake
+		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+		VERBATIM)
+	add_dependencies(dist_zip tegumediaplayer)
 endif()
 
 # Tests run without showing any window
 enable_testing()
 set(programs tegumediaplayer tegu_seek_bench tegu_bar_snapshot)
-foreach(subject IN ITEMS about_window app_state app_state_file audio_tap chroma_siting clock control_bar dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_files group_list info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resource_text settings_file shared_texture text_compare time_text ui_string volume_steps window_theme windows_check xspf)
+foreach(subject IN ITEMS about_window app_state app_state_file audio_tap chroma_siting clock control_bar dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_files group_list info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resource_text settings_file shared_texture text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
 	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
 	tegu_target_defaults(${subject}_test)
 	target_include_directories(${subject}_test PRIVATE tests)

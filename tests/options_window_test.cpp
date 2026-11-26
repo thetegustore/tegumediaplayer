@@ -451,6 +451,7 @@ void save_keeps_every_setting() {
 	values.remember_window = false;
 	values.single_instance = true;
 	values.theme = color_mode::light;
+	values.check_for_updates = false;
 	values.seek_step = 10;
 	values.seek_step_long = 120;
 	values.wheel = wheel_action::seek;

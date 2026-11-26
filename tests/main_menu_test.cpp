@@ -50,7 +50,7 @@ void menus_without_items_are_grayed() {
 
 void items_map_back_to_their_commands() {
 	menu m;
-	for (command c : {command::open, command::exit, command::toggle_pause, command::seek_forward_long, command::next_audio_track, command::media_info, command::codec_info, command::options, command::about}) {
+	for (command c : {command::open, command::exit, command::toggle_pause, command::seek_forward_long, command::next_audio_track, command::media_info, command::codec_info, command::options, command::check_for_updates, command::about}) {
 		CHECK(m.state(c) != UINT(-1));
 		CHECK(command_for_menu_id(menu_id(c)) == c);
 	}

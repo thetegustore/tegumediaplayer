@@ -58,6 +58,7 @@ settings settings_file::load() {
 	read_bool(general, "remember_window", v.remember_window);
 	read_bool(general, "single_instance", v.single_instance);
 	read_enum(general, "theme", theme_names, v.theme);
+	read_bool(general, "check_for_updates", v.check_for_updates);
 
 	const json* playback = find_object(document, "playback");
 	read_in_range(playback, "seek_step", seek_step_range, v.seek_step);
@@ -126,6 +127,7 @@ bool settings_file::save(const settings& v) {
 	general["remember_window"] = v.remember_window;
 	general["single_instance"] = v.single_instance;
 	general["theme"] = name_of(theme_names, v.theme);
+	general["check_for_updates"] = v.check_for_updates;
 
 	json& playback = object_at(document, "playback");
 	playback["seek_step"] = v.seek_step;

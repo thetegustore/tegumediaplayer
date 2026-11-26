@@ -66,6 +66,11 @@ private:
 	void show_options();
 	void show_about();
 	void show_export();
+
+	// Asks GitHub in the background whether a newer release is out. A newer release is always
+	// announced, and the answer otherwise only when announce is true.
+	void check_for_updates(bool announce);
+	void take_update_answer(LPARAM answer);
 	void show_media_info(info_tab_id tab);
 	void save_settings();
 	void save_state();
@@ -164,6 +169,8 @@ private:
 	POINT m_last_cursor = {-1, -1};
 	int m_wheel_delta = 0; // less than a notch, not yet acted on
 	bool m_paused_by_minimize = false;
+	bool m_update_check_running = false;
+	bool m_update_announce = false; // the running check should report an answer that isn't a newer release
 	std::vector<std::filesystem::path> m_handed_over; // files other starts of the player passed, not yet opened
 };
 

@@ -1,0 +1,5 @@
+{
+	"newer_release": "Version {0} is available. You have version {1}.\n\nOpen the download page?",
+	"up_to_date": "You already have the newest version, {0}.",
+	"failed": "Couldn't check for updates."
+}

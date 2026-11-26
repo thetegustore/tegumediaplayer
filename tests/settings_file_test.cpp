@@ -80,6 +80,7 @@ void every_setting_loads_back() {
 	values.remember_window = false;
 	values.single_instance = true;
 	values.theme = color_mode::dark;
+	values.check_for_updates = false;
 	values.seek_step = 10;
 	values.seek_step_long = 120;
 	values.wheel = wheel_action::seek;

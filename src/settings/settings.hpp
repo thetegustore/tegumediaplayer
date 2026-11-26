@@ -53,6 +53,7 @@ struct settings {
 	bool remember_window = true; // the window opens where and as large as it was last
 	bool single_instance = false; // files open in the running player instead of a new window
 	color_mode theme = color_mode::system;
+	bool check_for_updates = true; // asks GitHub for a newer release when the player starts
 
 	// Playback
 	int seek_step = 5; // seconds
