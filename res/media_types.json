@@ -1,0 +1,5 @@
+{
+	"audio": ["3ga", "669", "a52", "aac", "ac3", "adt", "adts", "aif", "aifc", "aiff", "amr", "ape", "au", "caf", "dts", "flac", "it", "m4a", "mka", "mlp", "mod", "mp1", "mp2", "mp3", "mpa", "mpc", "mpga", "oga", "ogg", "oma", "opus", "qcp", "ra", "s3m", "snd", "spx", "tta", "voc", "vqf", "w64", "wav", "wma", "wv", "xa", "xm"],
+	"video": ["3g2", "3gp", "3gp2", "3gpp", "amv", "asf", "avi", "bik", "divx", "drc", "dv", "dvr-ms", "evo", "f4v", "flv", "gvi", "gxf", "m1v", "m2t", "m2ts", "m2v", "m4v", "mkv", "mov", "mp2v", "mp4", "mp4v", "mpe", "mpeg", "mpeg1", "mpeg2", "mpeg4", "mpg", "mpv2", "mts", "mtv", "mxf", "nsv", "nuv", "ogm", "ogv", "ogx", "rm", "rmvb", "rpl", "thp", "tod", "tp", "ts", "vob", "vro", "webm", "wmv", "wtv", "xesc"],
+	"playlist": ["m3u", "m3u8", "xspf"]
+}

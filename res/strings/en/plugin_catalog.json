@@ -1,0 +1,8 @@
+{
+	"damaged_info": "its plugin info is damaged",
+	"pattern_outside_header": "it declares a pattern outside the start of the file",
+	"no_name": "it has no name",
+	"no_info": "it has no plugin info",
+	"not_a_dll": "it can't be read as a DLL",
+	"not_64_bit": "it isn't a 64-bit DLL"
+}

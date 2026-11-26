@@ -1,0 +1,11 @@
+{
+	"no_encoder": "FFmpeg has no {0} encoder.",
+	"no_container": "FFmpeg has no {0} container.",
+	"bad_audio": "The audio has no sample rate or channels.",
+	"cant_create": "Can't create the file: {0}",
+	"cant_start_encoder": "Can't start the encoder: {0}",
+	"encoder_failed": "The encoder failed: {0}",
+	"cant_write": "Can't write the file: {0}",
+	"cant_convert": "Can't convert the audio: {0}",
+	"cant_replace": "Can't replace the file: {0}"
+}

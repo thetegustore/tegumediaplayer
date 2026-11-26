@@ -1,0 +1,6 @@
+{
+	"cant_start": "{0} can't start",
+	"bad_reply": "{0} sent a reply the player doesn't understand",
+	"stopped_responding": "{0} stopped responding",
+	"stopped": "{0} stopped"
+}

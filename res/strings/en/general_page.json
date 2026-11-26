@@ -1,0 +1,14 @@
+{
+	"total_length": "Total time",
+	"time_remaining": "Remaining time",
+	"system_theme": "System",
+	"light_theme": "Light",
+	"dark_theme": "Dark",
+	"title": "General",
+	"interface_heading": "Interface",
+	"duration_label": "Seek Bar Duration",
+	"remember_window": "Remember window position",
+	"theme_label": "Theme",
+	"files_heading": "Files",
+	"single_instance": "Only play in one instance"
+}

@@ -1,0 +1,14 @@
+{
+	"title": "General",
+	"title_label": "Title",
+	"artist_label": "Artist",
+	"album_label": "Album",
+	"date_label": "Date",
+	"genre_label": "Genre",
+	"track_number_label": "Track number",
+	"publisher_label": "Publisher",
+	"language_label": "Language",
+	"copyright_label": "Copyright",
+	"encoded_by_label": "Encoded by",
+	"comments_label": "Comments"
+}

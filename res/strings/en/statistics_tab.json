@@ -1,0 +1,13 @@
+{
+	"input": "Input",
+	"read_from_file": "Read from the file",
+	"read_rate": "Read rate",
+	"video": "Video",
+	"decoded_frames": "Decoded frames",
+	"shown_frames": "Shown frames",
+	"skipped_frames": "Frames skipped to keep up",
+	"audio": "Audio",
+	"decoded_blocks": "Decoded blocks",
+	"audio_gaps": "Gaps where audio wasn't decoded in time",
+	"title": "Statistics"
+}

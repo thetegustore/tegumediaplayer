@@ -1,0 +1,5 @@
+{
+	"stopped_drawing": "{0} stopped drawing",
+	"no_graphics_card": "{0} can't find the graphics card",
+	"memory": "the shared memory of {0} can't be opened"
+}

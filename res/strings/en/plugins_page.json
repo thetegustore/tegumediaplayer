@@ -1,0 +1,18 @@
+{
+	"title": "Plugins",
+	"plugins_label": "Plugins, which a check mark turns on:",
+	"handlers_label": "Files that always open with one of them:",
+	"forget": "Forget",
+	"name_column": "Name",
+	"version_column": "Version",
+	"roles_column": "Roles",
+	"formats_column": "Formats",
+	"files_column": "Files",
+	"open_with_column": "Open with",
+	"input_role": "Input",
+	"visualizer_role": "Visualizer",
+	"newer_role": "Newer role",
+	"without_extension": "Without an extension",
+	"no_plugins": "No plugins are in the plugins folder.",
+	"no_handlers": "Files that more than one handler opens ask each time."
+}

@@ -1,0 +1,8 @@
+{
+	"cant_open_file": "Can't open the file: {0}",
+	"no_audio": "The file has no audio.",
+	"no_decoder": "FFmpeg has no {0} decoder.",
+	"cant_start_decoder": "Can't start the decoder: {0}",
+	"cant_decode": "Can't decode the audio: {0}",
+	"cant_convert": "Can't convert the audio: {0}"
+}

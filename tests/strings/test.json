@@ -1,0 +1,4 @@
+{
+	"two_arguments": "{0} then {1}, and {{braces}}",
+	"escapes": "\"quoted\" C:\\folder\nnext line\t\u00e9"
+}

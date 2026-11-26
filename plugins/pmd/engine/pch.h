@@ -1,0 +1,15 @@
+#pragma once
+#include <windows.h>
+#include <mmsystem.h>
+#include <strsafe.h>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <ranges>
+#include <string>
+#include <vector>

@@ -1,0 +1,155 @@
+// Playing at another speed than the media's own: the position follows the speed, with the audio
+// playing through without gaps. The audio goes to memory and the window stays hidden.
+//
+//   player_speed_test <media file with video and audio, at least 2 seconds long>
+
+#include "audio/capture_output.hpp"
+#include "player/clock.hpp"
+#include "player/player.hpp"
+#include "support/check.hpp"
+#include "support/run.hpp"
+
+#include <windows.h>
+#include <objbase.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+
+using namespace tegu;
+
+namespace {
+
+std::wstring media;
+
+// What playing the media from its start at the speed gave
+struct playing {
+	double rate = NAN; // media seconds that passed for each second
+	playback_statistics stats;
+	float loudest = 0; // of the audio played meanwhile
+};
+
+// Plays the media in a player in a hidden window for a while
+playing play(double speed) {
+	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	playing result;
+	{
+		auto output = std::make_unique<capture_output>(audio_output::format{48000, 2, 3});
+		capture_output* audio = output.get();
+		player p(window, window, std::move(output));
+		p.set_speed(speed);
+		p.open(media);
+		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
+			Sleep(10);
+		audio->start_recording();
+		double start = p.position();
+		double start_time = clock_time();
+		Sleep(400);
+		result.rate = (p.position() - start) / (clock_time() - start_time);
+		result.stats = p.statistics();
+		for (float sample : audio->stop_recording())
+			result.loudest = std::max(result.loudest, std::abs(sample));
+	}
+	DestroyWindow(window);
+	return result;
+}
+
+void the_position_follows_the_speed() {
+	CHECK(std::fabs(play(1).rate - 1) < 0.15);
+	CHECK(std::fabs(play(2).rate - 2) < 0.3);
+	CHECK(std::fabs(play(0.5).rate - 0.5) < 0.1);
+}
+
+void audio_plays_without_gaps_at_another_speed() {
+	for (double speed : {0.37, 1.5, 3.3}) {
+		playing p = play(speed);
+		CHECK(p.loudest > 0.01f);
+		CHECK(p.stats.audio_gaps == 0);
+	}
+}
+
+// Seconds from one position to a later one, in media that repeats every period seconds
+double ahead(double from, double to, double period) {
+	double d = std::fmod(to - from, period);
+	return d < 0 ? d + period : d;
+}
+
+// What playing the media on repeat at one speed and then another gave, shortly after the change
+struct changed {
+	double rate = NAN;      // media seconds that passed for each second
+	double video_lag = NAN; // seconds between the shown frame and the position
+};
+
+changed change_speed(double from, double to, int hold_ms) {
+	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	changed result;
+	{
+		player p(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		p.set_repeat(true);
+		p.open(media);
+		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
+			Sleep(10);
+		p.set_speed(from);
+		Sleep(hold_ms);
+		p.set_speed(to);
+		Sleep(300);
+
+		double period = p.duration();
+		double start = p.position();
+		double start_time = clock_time();
+		Sleep(300);
+		double position = p.position();
+		result.rate = ahead(start, position, period) / (clock_time() - start_time);
+		double lag = ahead(p.frame_time(), position, period);
+		result.video_lag = std::min(lag, period - lag);
+	}
+	DestroyWindow(window);
+	return result;
+}
+
+void a_change_from_a_very_low_speed_is_heard_at_once() {
+	CHECK(std::fabs(change_speed(0.01, 1, 300).rate - 1) < 0.15);
+}
+
+void video_catches_up_after_a_very_high_speed() {
+	CHECK(change_speed(100, 1, 1000).video_lag < 0.2);
+}
+
+void a_speed_that_isnt_above_0_is_ignored() {
+	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	{
+		player p(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		p.set_speed(3);
+		p.set_speed(0);
+		p.set_speed(-1);
+		p.set_speed(NAN);
+		p.set_speed(INFINITY);
+		CHECK(p.speed() == 3);
+	}
+	DestroyWindow(window);
+}
+
+}
+
+int wmain(int argc, wchar_t** argv) {
+	if (argc != 2) {
+		std::fprintf(stderr, "usage: player_speed_test <media file with video and audio, at least 2 seconds long>\n");
+		return 2;
+	}
+	media = argv[1];
+	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+		return 1;
+
+	const test::test_case tests[] = {
+		{"the_position_follows_the_speed", the_position_follows_the_speed},
+		{"audio_plays_without_gaps_at_another_speed", audio_plays_without_gaps_at_another_speed},
+		{"a_change_from_a_very_low_speed_is_heard_at_once", a_change_from_a_very_low_speed_is_heard_at_once},
+		{"video_catches_up_after_a_very_high_speed", video_catches_up_after_a_very_high_speed},
+		{"a_speed_that_isnt_above_0_is_ignored", a_speed_that_isnt_above_0_is_ignored},
+	};
+	int result = test::run_tests(tests);
+	CoUninitialize();
+	return result;
+}

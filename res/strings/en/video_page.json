@@ -1,0 +1,16 @@
+{
+	"catmull_rom": "Catmull-Rom (sharp)",
+	"bilinear": "Bilinear (soft)",
+	"nearest": "Nearest neighbor (blocky)",
+	"title": "Video",
+	"scaling_heading": "Scaling",
+	"upscale_label": "Video resizing",
+	"hdr_heading": "HDR",
+	"sdr_white_label": "SDR white point",
+	"nits_unit": "nits",
+	"hdr": "Enable HDR",
+	"hdr_brightness_label": "HDR brightness",
+	"percent_unit": "%",
+	"decoding_heading": "Decoding",
+	"hardware_decoding": "Enable hardware acceleration"
+}

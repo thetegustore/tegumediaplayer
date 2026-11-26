@@ -1,0 +1,65 @@
+{
+	"version": 6,
+	"configurePresets": [
+		{
+			"name": "dist",
+			"displayName": "Distribution",
+			"description": "Optimized build with the C runtime linked in, so it runs without the Visual C++ redistributable",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/dist",
+			"installDir": "${sourceDir}/dist",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Release",
+				"CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+				"CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON"
+			}
+		},
+		{
+			"name": "sdk",
+			"displayName": "Plugin SDK",
+			"description": "The distribution build in the bin folder of the plugin SDK, with the plugin interface, its CMake package and a template plugin",
+			"inherits": "dist",
+			"binaryDir": "${sourceDir}/build/sdk",
+			"installDir": "${sourceDir}/dist-sdk",
+			"cacheVariables": {
+				"TEGU_SDK": "ON"
+			}
+		},
+		{
+			"name": "asan",
+			"displayName": "AddressSanitizer",
+			"description": "Build for running the tests with AddressSanitizer",
+			"generator": "Ninja",
+			"binaryDir": "${sourceDir}/build/asan",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "RelWithDebInfo",
+				"TEGU_SANITIZE": "ON"
+			}
+		}
+	],
+	"buildPresets": [
+		{
+			"name": "dist",
+			"configurePreset": "dist",
+			"targets": ["install"]
+		},
+		{
+			"name": "sdk",
+			"configurePreset": "sdk",
+			"targets": ["install", "sdk_zips"]
+		},
+		{
+			"name": "asan",
+			"configurePreset": "asan"
+		}
+	],
+	"testPresets": [
+		{
+			"name": "asan",
+			"configurePreset": "asan",
+			"output": {
+				"outputOnFailure": true
+			}
+		}
+	]
+}

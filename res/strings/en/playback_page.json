@@ -1,0 +1,13 @@
+{
+	"wheel_volume": "Change volume",
+	"wheel_seek": "Seek by short step",
+	"title": "Playback",
+	"controls_heading": "Controls",
+	"seek_step_label": "Short seek step",
+	"seconds_unit": "seconds",
+	"seek_step_long_label": "Long seek step",
+	"wheel_label": "Mouse wheel over screen",
+	"playing_heading": "Playing",
+	"resume": "Remember last timestamps",
+	"pause_minimized": "Pause while minimized"
+}

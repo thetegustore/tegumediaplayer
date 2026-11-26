@@ -1,0 +1,18 @@
+{
+	"missing_functions": "the plugin doesn't provide the functions it must",
+	"cant_load": "the plugin can't be loaded",
+	"unknown_request": "the player sent a request the plugin process doesn't understand",
+	"cant_open_file": "the plugin can't open the file",
+	"no_media": "the plugin didn't say what the file holds",
+	"audio_format": "the plugin's audio has a format the player doesn't take",
+	"video_format": "the plugin's video has a format the player doesn't take",
+	"video_needs_gpu": "the plugin's video needs a graphics card, and the player has none",
+	"no_audio_or_video": "the file has no audio or video",
+	"file_memory": "the shared memory for the file can't be made",
+	"video_textures": "the textures for the plugin's video can't be made",
+	"visualizer_needs_gpu": "the visualizer needs a graphics card, and the player has none",
+	"visual_size": "the player asked for pictures of a size the visualizer can't draw",
+	"cant_open_audio": "the player's audio can't be opened",
+	"visualizer_cant_start": "the visualizer can't start",
+	"visualizer_memory": "the shared memory for the visualizer can't be made"
+}

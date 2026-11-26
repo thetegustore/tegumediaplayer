@@ -1,0 +1,154 @@
+// Reading and writing the settings file, including values that are missing or from a newer version.
+// Each test works in a folder of its own under the temporary folder.
+
+#include "settings/settings_file.hpp"
+
+#include "support/check.hpp"
+#include "support/run.hpp"
+#include "support/temporary_folder.hpp"
+
+#include <windows.h>
+
+using namespace tegu;
+using test::read_text;
+using test::temporary_folder;
+using test::write_text;
+
+namespace {
+
+void missing_file_gives_defaults() {
+	temporary_folder folder;
+	settings_file file(folder.path / "settings.json");
+	CHECK(file.load() == settings{});
+}
+
+void keys_it_doesnt_know_survive_a_save() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"later": {"x": 1}, "audio": {"remember_volume": true, "zoom": 2}})");
+
+	settings_file file(path);
+	settings values = file.load();
+	CHECK(values.remember_volume);
+	values.remember_volume = false;
+	CHECK(file.save(values));
+
+	nlohmann::json saved = nlohmann::json::parse(read_text(path));
+	CHECK(saved["later"]["x"] == 1);
+	CHECK(saved["audio"]["zoom"] == 2);
+	CHECK(saved["audio"]["remember_volume"] == false);
+}
+
+// Settings the player no longer has leave the file on the next save
+void saving_drops_retired_settings() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"general": {"start_volume": "fixed", "remember_mute": true}, "playlist": {"add_folder": true, "remember": false}})");
+	settings_file file(path);
+	CHECK(file.save(file.load()));
+	nlohmann::json saved = nlohmann::json::parse(read_text(path));
+	CHECK(!saved["general"].contains("start_volume") && !saved["general"].contains("remember_mute"));
+	CHECK(!saved["playlist"].contains("add_folder") && !saved["playlist"].contains("remember"));
+}
+
+void wrong_types_give_defaults() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"audio": {"device": 5}})");
+	CHECK(settings_file(path).load() == settings{});
+	write_text(path, R"({"general": "remember_window"})");
+	CHECK(settings_file(path).load() == settings{});
+	write_text(path, R"({"general": {"duration": true, "remember_window": 1}, "audio": {"languages": "jpn", "remember_volume": 0}})");
+	CHECK(settings_file(path).load() == settings{});
+
+	// Plugin settings are text, so values of other types are left out
+	write_text(path, R"({"plugins": {"settings": {"openmpt": {"filter": 2, "label": "mine"}, "broken": 5}}})");
+	CHECK((settings_file(path).load().plugin_settings == std::map<std::string, plugin_setting_values>{{"openmpt", {{"label", "mine"}}}}));
+}
+
+void unknown_choices_give_defaults() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}})");
+	CHECK(settings_file(path).load() == settings{});
+}
+
+void every_setting_loads_back() {
+	temporary_folder folder;
+	settings values;
+	values.duration = duration_display::remaining;
+	values.remember_window = false;
+	values.single_instance = true;
+	values.theme = color_mode::dark;
+	values.seek_step = 10;
+	values.seek_step_long = 120;
+	values.wheel = wheel_action::seek;
+	values.resume = true;
+	values.pause_minimized = true;
+	values.opening = open_action::add;
+	values.video = {upscale_filter::nearest, 300, false, 60};
+	values.hardware_decoding = false;
+	values.audio_device = L"{0.0.0.00000000}.{device}";
+	values.volume_step = 2;
+	values.remember_volume = false;
+	values.limiter = false;
+	values.audio_languages = {"jpn", "eng"};
+	values.disabled_plugins = {"chiptune"};
+	values.file_handlers = {{"", ":ffmpeg"}, {"xm", "openmpt"}};
+	values.plugin_settings = {{"openmpt", {{"filter", "2"}, {"label", "mine"}}}, {"organya", {{"soundbank", "C:\\bank.wdb"}}}};
+	CHECK(settings_file(folder.path / "settings.json").save(values));
+	CHECK(settings_file(folder.path / "settings.json").load() == values);
+}
+
+// Files from before playlists turn repeat on with true, which the state file takes over
+void repeat_from_older_files_carries_over_once() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"playback": {"repeat": false}})");
+	settings_file off(path);
+	off.load();
+	CHECK(!off.repeated_file());
+
+	write_text(path, R"({"playback": {"repeat": true}})");
+	settings_file on(path);
+	on.load();
+	CHECK(on.repeated_file());
+	CHECK(on.save(settings{}));
+	CHECK(!on.repeated_file());
+	CHECK(!nlohmann::json::parse(read_text(path))["playback"].contains("repeat"));
+}
+
+void numbers_out_of_range_come_into_range() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"playback": {"seek_step": 0, "seek_step_long": 9000}, "video": {"sdr_white": 5000, "hdr_brightness": 1}, "audio": {"volume_step": -3}})");
+	settings values = settings_file(path).load();
+	CHECK(values.seek_step == seek_step_range.min);
+	CHECK(values.seek_step_long == seek_step_range.max);
+	CHECK(values.video.sdr_white == sdr_white_range.max);
+	CHECK(values.video.hdr_brightness == hdr_brightness_range.min);
+	CHECK(values.volume_step == volume_step_range.min);
+}
+
+void default_path_is_in_app_data() {
+	wchar_t app_data[MAX_PATH] = {};
+	GetEnvironmentVariableW(L"APPDATA", app_data, MAX_PATH);
+	CHECK(settings_file::default_path() == std::filesystem::path(app_data) / L"Tegu Media Player" / L"settings.json");
+}
+
+}
+
+int main() {
+	const test::test_case tests[] = {
+		{"missing_file_gives_defaults", missing_file_gives_defaults},
+		{"keys_it_doesnt_know_survive_a_save", keys_it_doesnt_know_survive_a_save},
+		{"saving_drops_retired_settings", saving_drops_retired_settings},
+		{"wrong_types_give_defaults", wrong_types_give_defaults},
+		{"unknown_choices_give_defaults", unknown_choices_give_defaults},
+		{"every_setting_loads_back", every_setting_loads_back},
+		{"repeat_from_older_files_carries_over_once", repeat_from_older_files_carries_over_once},
+		{"numbers_out_of_range_come_into_range", numbers_out_of_range_come_into_range},
+		{"default_path_is_in_app_data", default_path_is_in_app_data},
+	};
+	return test::run_tests(tests);
+}

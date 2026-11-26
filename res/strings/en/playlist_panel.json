@@ -1,0 +1,18 @@
+{
+	"add_files_button": "Add files",
+	"remove_button": "Remove",
+	"move_up_button": "Move up",
+	"move_down_button": "Move down",
+	"file_name_column": "File name",
+	"path_column": "Path",
+	"length_column": "Length",
+	"title_column": "Title",
+	"play_item": "&Play",
+	"remove_item": "&Remove\tDel",
+	"move_up_item": "Move &up\tAlt+Up",
+	"move_down_item": "Move &down\tAlt+Down",
+	"add_files_item": "Add &files...",
+	"add_folder_item": "Add f&older...",
+	"save_item": "&Save playlist...",
+	"clear_item": "&Clear"
+}

@@ -1,0 +1,86 @@
+#pragma once
+
+#include "plugins/file_handlers.hpp"
+#include "plugins/plugin_settings.hpp"
+#include "video/video_options.hpp"
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace tegu {
+
+// What the control bar shows right of the seek bar
+enum class duration_display {
+	total, // the length of the file
+	remaining, // the time left to play, with a minus sign
+};
+
+// What opening a file does to the playlist, other than dropping it on the playlist panel
+enum class open_action {
+	replace, // the file starts a new playlist
+	add,     // the file goes at the end of the playlist
+};
+
+// The colors of the player's windows
+enum class color_mode {
+	system, // light or dark as Windows' color settings choose for apps
+	light,
+	dark,
+};
+
+// What the mouse wheel does over the video
+enum class wheel_action {
+	volume,
+	seek, // by the short seek step, forward when turned up
+};
+
+// The values a whole-number setting may take. The settings file brings others into the range.
+struct int_range {
+	int min;
+	int max;
+};
+inline constexpr int_range seek_step_range = {1, 600};
+inline constexpr int_range volume_step_range = {1, 50};
+inline constexpr int_range sdr_white_range = {80, 500};
+inline constexpr int_range hdr_brightness_range = {10, 200};
+
+// What the user sets in the options window, kept between runs. Each value has its default here, for
+// when the settings file doesn't give one.
+struct settings {
+	// General
+	duration_display duration = duration_display::total;
+	bool remember_window = true; // the window opens where and as large as it was last
+	bool single_instance = false; // files open in the running player instead of a new window
+	color_mode theme = color_mode::system;
+
+	// Playback
+	int seek_step = 5; // seconds
+	int seek_step_long = 30; // seconds
+	wheel_action wheel = wheel_action::volume;
+	bool resume = false; // files start where they stopped last time
+	bool pause_minimized = false;
+
+	// Playlist
+	open_action opening = open_action::replace;
+
+	// Video
+	video_options video;
+	bool hardware_decoding = true;
+
+	// Audio
+	std::wstring audio_device; // endpoint ID, empty for the default device
+	int volume_step = 5; // percent
+	bool remember_volume = true; // a run starts at the volume and mute of the last, but no louder than 100%
+	bool limiter = true;
+	std::vector<std::string> audio_languages; // language tags in order of preference, such as "jpn"
+
+	// Plugins
+	std::vector<std::string> disabled_plugins; // IDs of plugins the user turned off
+	std::vector<remembered_handler> file_handlers; // what files with each extension always open with, in the extensions' order
+	std::map<std::string, plugin_setting_values> plugin_settings; // what the user set for each plugin, by plugin ID
+
+	bool operator==(const settings&) const = default;
+};
+
+}

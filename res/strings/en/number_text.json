@@ -1,0 +1,10 @@
+{
+	"kilobytes": "{0} KB",
+	"megabytes": "{0} MB",
+	"gigabytes": "{0} GB",
+	"terabytes": "{0} TB",
+	"one_byte": "{0} byte",
+	"bytes": "{0} bytes",
+	"scaled_size": "{0} ({1})",
+	"kilobits_per_second": "{0} kb/s"
+}

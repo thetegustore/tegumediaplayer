@@ -1,0 +1,10 @@
+{
+	"nothing_to_play": "There's nothing to play in {0}.",
+	"cant_save_playlist": "Can't save the playlist to {0}.",
+	"save_before_closing": "Save the playlist before closing?",
+	"save_before_replacing": "Save the playlist before replacing it?",
+	"save_button": "Save",
+	"discard_button": "Discard",
+	"cant_save_options": "Can't save the options to {0}.",
+	"title": "{0} - {1}"
+}

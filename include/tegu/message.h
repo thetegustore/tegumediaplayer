@@ -1,0 +1,511 @@
+#pragma once
+
+// Messages between Tegu Media Player and plugin DLLs, for everything but the audio, video and
+// pictures, which plain functions pass.
+//
+// A message is a type and a list of fields, and each field says its ID, the type of its value and
+// its length. A reader takes the fields it knows that have the type it expects, and steps over the
+// rest, so a player and a plugin built at different times still understand each other:
+// - A field or message type, once given a number, keeps it and its meaning for good. A change of
+//   type or meaning takes a new number.
+// - Every field may be missing, and a missing field means its default.
+// - A field of an unexpected type counts as missing.
+// - A message of a type the reader doesn't know is ignored.
+// When one side needs to know whether the other handles a message, it looks it up in the list of
+// message types the other sends when the plugin loads.
+//
+// The bytes are little-endian:
+//   message: type (u32), size of the fields (u32), fields
+//   field:   ID (u16), value type (u8), 0 (u8), length of the value (u32), value
+
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace tegudetail {
+
+constexpr uint32_t read_u32(const uint8_t* p) {
+	return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+
+constexpr uint64_t read_u64(const uint8_t* p) {
+	return uint64_t(read_u32(p)) | uint64_t(read_u32(p + 4)) << 32;
+}
+
+}
+
+namespace tegu {
+
+enum class value_type : uint8_t {
+	boolean = 1, // 1 byte, 0 or 1
+	integer = 2, // 8 bytes, signed
+	number = 3,  // 8 bytes, a double
+	text = 4,    // UTF-8, without a closing null
+	bytes = 5,
+	record = 6,  // fields, as a message holds them
+	pointer = 7, // 8 bytes, an address that is valid only in the process that sent it
+};
+
+inline constexpr size_t message_header_size = 8;
+inline constexpr size_t field_header_size = 8;
+
+// Writes a message, a field at a time. A record field holds the fields added between begin_record
+// and end_record.
+class message_writer {
+public:
+	constexpr explicit message_writer(uint32_t type) {
+		put(type, 4);
+		put(0, 4);
+	}
+
+	constexpr void add_bool(uint16_t id, bool value) {
+		header(id, value_type::boolean, 1);
+		m_bytes.push_back(value ? 1 : 0);
+	}
+
+	constexpr void add_int(uint16_t id, int64_t value) {
+		header(id, value_type::integer, 8);
+		put(uint64_t(value), 8);
+	}
+
+	constexpr void add_number(uint16_t id, double value) {
+		header(id, value_type::number, 8);
+		put(std::bit_cast<uint64_t>(value), 8);
+	}
+
+	constexpr void add_text(uint16_t id, std::string_view value) {
+		header(id, value_type::text, uint32_t(value.size()));
+		for (char c : value)
+			m_bytes.push_back(uint8_t(c));
+	}
+
+	constexpr void add_bytes(uint16_t id, std::span<const uint8_t> value) {
+		header(id, value_type::bytes, uint32_t(value.size()));
+		m_bytes.insert(m_bytes.end(), value.begin(), value.end());
+	}
+
+	void add_pointer(uint16_t id, const void* value) {
+		header(id, value_type::pointer, 8);
+		put(uint64_t(reinterpret_cast<uintptr_t>(value)), 8);
+	}
+
+	constexpr void begin_record(uint16_t id) {
+		header(id, value_type::record, 0);
+		m_records.push_back(m_bytes.size());
+	}
+
+	constexpr void end_record() {
+		size_t start = m_records.back();
+		m_records.pop_back();
+		patch(start - 4, uint32_t(m_bytes.size() - start));
+	}
+
+	// The whole message
+	constexpr const std::vector<uint8_t>& bytes() {
+		patch(4, uint32_t(m_bytes.size() - message_header_size));
+		return m_bytes;
+	}
+
+private:
+	constexpr void put(uint64_t value, int size) {
+		for (int i = 0; i < size; i++)
+			m_bytes.push_back(uint8_t(value >> (8 * i)));
+	}
+
+	constexpr void patch(size_t at, uint32_t value) {
+		for (int i = 0; i < 4; i++)
+			m_bytes[at + size_t(i)] = uint8_t(value >> (8 * i));
+	}
+
+	constexpr void header(uint16_t id, value_type type, uint32_t length) {
+		put(id, 2);
+		m_bytes.push_back(uint8_t(type));
+		m_bytes.push_back(0);
+		put(length, 4);
+	}
+
+	std::vector<uint8_t> m_bytes;
+	std::vector<size_t> m_records; // where the open records' values start
+};
+
+// One field as a reader finds it
+struct field_view {
+	uint16_t id = 0;
+	value_type type = value_type::boolean;
+	std::span<const uint8_t> value;
+};
+
+// The fields of a message or a record, which come from a side nothing has checked. Every length is
+// checked before use, and the getters return nothing for a field that is missing, has another type
+// or has the wrong length for its type. Where a field comes more than once, the getters take the
+// first, and each() visits all of them.
+class record_reader {
+public:
+	record_reader() = default;
+
+	// The fields in the bytes, or nothing when a field doesn't fit them
+	static std::optional<record_reader> parse(std::span<const uint8_t> bytes) {
+		for (size_t at = 0; at < bytes.size();) {
+			if (bytes.size() - at < field_header_size)
+				return std::nullopt;
+			uint32_t length = tegudetail::read_u32(bytes.data() + at + 4);
+			if (length > bytes.size() - at - field_header_size)
+				return std::nullopt;
+			at += field_header_size + length;
+		}
+		record_reader reader;
+		reader.m_bytes = bytes;
+		return reader;
+	}
+
+	class iterator {
+	public:
+		explicit iterator(std::span<const uint8_t> rest) : m_rest(rest) {}
+		field_view operator*() const {
+			return {uint16_t(m_rest[0] | (m_rest[1] << 8)), value_type(m_rest[2]), m_rest.subspan(field_header_size, tegudetail::read_u32(m_rest.data() + 4))};
+		}
+		iterator& operator++() {
+			m_rest = m_rest.subspan(field_header_size + tegudetail::read_u32(m_rest.data() + 4));
+			return *this;
+		}
+		bool operator==(const iterator& other) const { return m_rest.data() == other.m_rest.data(); }
+
+	private:
+		std::span<const uint8_t> m_rest;
+	};
+	iterator begin() const { return iterator(m_bytes); }
+	iterator end() const { return iterator(m_bytes.subspan(m_bytes.size())); }
+
+	std::optional<bool> get_bool(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::boolean, 1);
+		return f ? std::optional<bool>(f->value[0] != 0) : std::nullopt;
+	}
+
+	std::optional<int64_t> get_int(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::integer, 8);
+		return f ? std::optional<int64_t>(int64_t(tegudetail::read_u64(f->value.data()))) : std::nullopt;
+	}
+
+	std::optional<double> get_number(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::number, 8);
+		return f ? std::optional<double>(std::bit_cast<double>(tegudetail::read_u64(f->value.data()))) : std::nullopt;
+	}
+
+	std::optional<std::string_view> get_text(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::text, std::nullopt);
+		return f ? std::optional<std::string_view>(text_of(*f)) : std::nullopt;
+	}
+
+	std::optional<std::span<const uint8_t>> get_bytes(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::bytes, std::nullopt);
+		return f ? std::optional<std::span<const uint8_t>>(f->value) : std::nullopt;
+	}
+
+	// A record that doesn't parse counts as missing
+	std::optional<record_reader> get_record(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::record, std::nullopt);
+		return f ? parse(f->value) : std::nullopt;
+	}
+
+	void* get_pointer(uint16_t id) const {
+		std::optional<field_view> f = find(id, value_type::pointer, 8);
+		return f ? reinterpret_cast<void*>(uintptr_t(tegudetail::read_u64(f->value.data()))) : nullptr;
+	}
+
+	// Calls visit with each field of the ID and the type, in order
+	template <typename Visit>
+	void each(uint16_t id, value_type type, Visit&& visit) const {
+		for (field_view f : *this) {
+			if (f.id == id && f.type == type)
+				visit(f);
+		}
+	}
+
+	// Helpers for each() visitors
+	static std::string_view text_of(const field_view& f) { return {reinterpret_cast<const char*>(f.value.data()), f.value.size()}; }
+	static std::optional<int64_t> int_of(const field_view& f) {
+		return f.value.size() == 8 ? std::optional<int64_t>(int64_t(tegudetail::read_u64(f.value.data()))) : std::nullopt;
+	}
+
+	std::span<const uint8_t> bytes() const { return m_bytes; }
+
+private:
+	std::optional<field_view> find(uint16_t id, value_type type, std::optional<size_t> length) const {
+		for (field_view f : *this) {
+			if (f.id != id)
+				continue;
+			if (f.type != type || (length && f.value.size() != *length))
+				return std::nullopt;
+			return f;
+		}
+		return std::nullopt;
+	}
+
+	std::span<const uint8_t> m_bytes;
+};
+
+// A whole message, whose type the reader looks at before it reads the fields
+struct message_reader {
+	uint32_t type = 0;
+	record_reader fields;
+
+	// The message at the start of the bytes, or nothing when the bytes don't hold a whole one
+	static std::optional<message_reader> parse(std::span<const uint8_t> bytes) {
+		if (bytes.size() < message_header_size)
+			return std::nullopt;
+		uint32_t size = tegudetail::read_u32(bytes.data() + 4);
+		if (size > bytes.size() - message_header_size)
+			return std::nullopt;
+		std::optional<record_reader> fields = record_reader::parse(bytes.subspan(message_header_size, size));
+		if (!fields)
+			return std::nullopt;
+		return message_reader{tegudetail::read_u32(bytes.data()), *fields};
+	}
+};
+
+// The message types, and the fields of each. The comments say which side sends each message.
+namespace msg {
+
+enum type : uint32_t {
+	// When the plugin loads
+	hello = 1,        // player: the message types it handles
+	plugin_hello = 2, // plugin: the message types it handles, and its functions
+
+	// The info section of the DLL, which the player reads without running the plugin: one plugin_info,
+	// a role for each thing the plugin does, and a settings_info for a plugin with settings
+	plugin_info = 3,
+	role = 4,
+	settings_info = 5,
+
+	settings = 6, // player, to the plugin as a whole: the value of each setting
+
+	// About an open file or visualizer
+	open = 7,                // player: the file to open, as the open function's request
+	visualize = 8,           // player: the visualizer to open, as its open function's request
+	media = 9,               // plugin, while it opens a file: what the file holds
+	error = 10,              // plugin, before an open fails: why
+	info = 11,               // plugin: a labeled value the media information window shows
+	cover = 12,              // plugin: the file's or a sub-track's cover art
+	chapter = 13,            // plugin: a chapter of the file
+	audio_track = 14,        // plugin: the name and language of an audio track
+	sub_track = 15,          // plugin: the name and details of a sub-track
+	duration = 16,           // plugin: the length of the media, now known or changed
+	repeat = 17,             // player: repeat on or off
+	select_audio_track = 18, // player: the audio track to play
+};
+
+namespace hello_field {
+enum : uint16_t {
+	handles = 1, // integer, once for each message type the sender handles
+	post = 2,    // pointer, the player's tegu_post_function
+};
+}
+
+namespace plugin_hello_field {
+enum : uint16_t {
+	handles = 1, // integer, once for each message type the plugin handles
+	// Pointers to the plugin's functions, each missing when the plugin has none
+	open = 2,             // tegu_open_function
+	close = 3,            // tegu_close_function
+	read_audio = 4,       // tegu_read_audio_function
+	read_video = 5,       // tegu_read_video_function
+	seek = 6,             // tegu_seek_function
+	message = 7,          // tegu_message_function
+	open_visualizer = 8,  // tegu_open_function
+	close_visualizer = 9, // tegu_close_function
+	render = 10,          // tegu_render_function
+};
+}
+
+namespace plugin_info_field {
+enum : uint16_t {
+	name = 1,    // text
+	version = 2, // text
+};
+}
+
+// What a plugin can do. A player uses a plugin only in the roles it knows.
+enum role_kind : int64_t {
+	plays_files = 1, // plays the formats it declares, in place of the built-in FFmpeg player
+	visualizer = 2,  // draws pictures from the audio while a file without video plays
+};
+
+namespace role_field {
+enum : uint16_t {
+	kind = 1, // integer, a role_kind
+
+	// For plays_files
+	extension = 2, // text, once for each extension, without the dot
+	priority = 3,  // integer, which orders the plugins that claim the same file
+	pattern = 4,   // record of pattern_field, once for each pattern
+};
+}
+
+// Bytes at an offset in a file that mark it as the plugin's format
+namespace pattern_field {
+enum : uint16_t {
+	offset = 1, // integer, within the first 4096 bytes
+	bytes = 2,  // bytes
+};
+}
+
+namespace settings_info_field {
+enum : uint16_t {
+	setting = 1, // record of setting_field, once for each setting in the order they show
+};
+}
+
+// What the user can set, and what the options window shows between the settings
+enum setting_kind : int64_t {
+	toggle = 0,  // a boolean value
+	number = 1,  // a number value within the minimum and the maximum
+	choice = 2,  // an integer value, the index of the chosen name
+	text = 3,    // a text value
+	file = 4,    // a text value, the UTF-8 path of a file, empty until one is picked
+	folder = 5,  // a text value, the UTF-8 path of a folder, empty until one is picked
+	label = 6,   // a line of text, without a value
+	group = 7,   // a heading over the settings after it, without a value
+	group_end = 8,
+};
+
+namespace setting_field {
+enum : uint16_t {
+	id = 1,         // text, names the value in the player's settings file
+	label = 2,      // text, what the options window calls it
+	kind = 3,       // integer, a setting_kind
+	value_type = 4, // integer, the value_type of its values, which a player that doesn't know the kind edits
+	minimum = 5,    // number
+	maximum = 6,    // number
+	step = 7,       // number, what the arrows beside a number add or take away
+	default_value = 8, // of the setting's value_type
+	choice = 9,     // text, once for each name of a choice
+	filter_name = 10,     // text, the name of the files a file setting picks
+	filter_patterns = 11, // text, such as "*.wav;*.wdb"
+	help = 12,      // text, what the options window shows when the pointer rests on the setting's question mark
+};
+}
+
+namespace settings_field {
+enum : uint16_t {
+	value = 1, // record of setting_value_field, once for each setting
+};
+}
+
+namespace setting_value_field {
+enum : uint16_t {
+	id = 1,    // text
+	value = 2, // of the setting's value_type
+};
+}
+
+namespace open_field {
+enum : uint16_t {
+	path = 1,         // text, UTF-8
+	sub_track = 2,    // integer, from 0, which the first open of a file always has
+	d3d11_device = 3, // pointer, the ID3D11Device on the graphics card that shows video, missing without one
+};
+}
+
+namespace visualize_field {
+enum : uint16_t {
+	d3d11_device = 1, // pointer, the ID3D11Device to draw with
+};
+}
+
+namespace media_field {
+enum : uint16_t {
+	duration = 1,          // number, seconds, missing when unknown
+	sample_rate = 2,       // integer, missing for a file without audio
+	channels = 3,          // integer
+	channel_mask = 4,      // integer, speaker positions as in WAVEFORMATEXTENSIBLE
+	audio_track_count = 5, // integer
+	width = 6,             // integer, missing for a file without video
+	height = 7,            // integer
+	pixel_format = 8,      // integer, a tegu_pixel_format
+	color_primaries = 9,   // integer, ITU-T H.273 code points
+	color_transfer = 10,
+	color_matrix = 11,
+	full_range = 12,       // boolean, for YUV
+	frame_rate = 13,       // number
+	sub_track_count = 14,  // integer
+};
+}
+
+namespace error_field {
+enum : uint16_t {
+	text = 1,
+};
+}
+
+// The groups of the media information window
+enum info_group : int64_t {
+	file_group = 0,  // the file as a whole, such as its format
+	tag_group = 1,   // the file's own tags, such as its title and artist
+	audio_group = 2,
+	video_group = 3,
+};
+
+namespace info_field {
+enum : uint16_t {
+	group = 1, // integer, an info_group
+	name = 2,  // text
+	value = 3, // text
+};
+}
+
+namespace cover_field {
+enum : uint16_t {
+	picture = 1,   // bytes of a picture file, such as a PNG or JPEG file
+	sub_track = 2, // integer, the sub-track the picture belongs to, missing for the whole file
+};
+}
+
+namespace chapter_field {
+enum : uint16_t {
+	start = 1, // number, seconds from the start of the media
+	title = 2, // text
+};
+}
+
+namespace audio_track_field {
+enum : uint16_t {
+	index = 1,    // integer, from 0
+	name = 2,     // text
+	language = 3, // text, such as "jpn"
+};
+}
+
+namespace sub_track_field {
+enum : uint16_t {
+	index = 1,   // integer, from 0
+	name = 2,    // text
+	details = 3, // text, such as its length, which the media information window shows beside the name
+	artist = 4,  // text
+};
+}
+
+namespace duration_field {
+enum : uint16_t {
+	seconds = 1, // number
+};
+}
+
+namespace repeat_field {
+enum : uint16_t {
+	on = 1, // boolean
+};
+}
+
+namespace select_audio_track_field {
+enum : uint16_t {
+	index = 1, // integer, from 0
+};
+}
+
+}
+
+}

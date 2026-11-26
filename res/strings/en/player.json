@@ -1,0 +1,6 @@
+{
+	"cant_open": "Can't open {0}: {1}",
+	"stopped_playing": "{0}: {1}",
+	"sub_track_title": "{0} - {1}",
+	"power_request_reason": "Playing media"
+}
