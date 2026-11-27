@@ -67,7 +67,7 @@ export_result export_audio(pcm_source& source, const export_settings& settings, 
 	int out_channels = int(out_speakers.size());
 	std::optional<channel_mix> mix;
 	if (out_speakers != in.speakers)
-		mix.emplace(in.speakers, out_speakers, downmix_levels{});
+		mix.emplace(in.speakers, out_speakers);
 	std::optional<resampler> resample;
 	if (out_rate != in.sample_rate) {
 		resample.emplace(resampler_kind::sinc, out_channels, resampler::default_zero_crossings);

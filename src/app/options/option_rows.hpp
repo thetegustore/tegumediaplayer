@@ -46,7 +46,7 @@ public:
 
 	// A box for a whole number in the range, with arrows beside it and the unit after it. Returns the
 	// arrows, which number() and set_number() take.
-	HWND add_number(const wchar_t* label, int_range range, const wchar_t* unit);
+	HWND add_number(const wchar_t* label, int_range range, const wchar_t* unit, const wchar_t* help = nullptr);
 
 	// A box for a number with decimals, with arrows beside it. The arrows change nothing themselves,
 	// and the page steps the number when they send UDN_DELTAPOS. Returns the box.

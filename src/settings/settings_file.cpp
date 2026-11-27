@@ -1,5 +1,7 @@
 #include "settings/settings_file.hpp"
 
+#include "audio/crossover.hpp"
+#include "audio/speaker_layout.hpp"
 #include "settings/app_data.hpp"
 #include "util/utf8.hpp"
 
@@ -46,6 +48,12 @@ constexpr enum_name<resampler_kind> resampler_names[] = {
 	{resampler_kind::nearest, "nearest"},
 };
 
+constexpr enum_name<upmix_mode> upmix_names[] = {
+	{upmix_mode::off, "off"},
+	{upmix_mode::copy, "copy"},
+	{upmix_mode::matrix, "matrix"},
+};
+
 void read_in_range(const json* parent, const char* key, int_range range, int& out) {
 	read_integer(parent, key, out);
 	out = std::clamp(out, range.min, range.max);
@@ -65,6 +73,23 @@ void read_level(const json* parent, const char* key, double& factor) {
 // To the half decibel, as the steps the options offer go
 json level_value(double factor) {
 	return factor > 0 ? json(std::round(downmix_decibels(factor) * 2) / 2) : json("off");
+}
+
+// A crossover frequency in Hz, or "off" / 0
+void read_crossover(const json* parent, const char* key, int& hz) {
+	auto it = parent ? parent->find(key) : json::const_iterator();
+	if (!parent || it == parent->end())
+		return;
+	if (it->is_string() && it->get<std::string>() == "off")
+		hz = 0;
+	else if (it->is_number_integer()) {
+		int value = it->get<int>();
+		hz = value > 0 ? std::clamp(value, min_crossover_hz, max_crossover_hz) : 0;
+	}
+}
+
+json crossover_value(int hz) {
+	return hz > 0 ? json(hz) : json("off");
 }
 
 }
@@ -117,6 +142,15 @@ settings settings_file::load() {
 	read_level(audio, "surround_level", v.conversion.levels.surround);
 	read_level(audio, "height_level", v.conversion.levels.height);
 	read_level(audio, "lfe_level", v.conversion.levels.lfe);
+	std::string speaker_layout;
+	read_string(audio, "speaker_layout", speaker_layout);
+	if (!layout_of_name(speaker_layout).empty())
+		v.conversion.speaker_layout = std::move(speaker_layout);
+	read_bool(audio, "prevent_clipping", v.conversion.prevent_clipping);
+	read_enum(audio, "upmix", upmix_names, v.conversion.upmix);
+	read_crossover(audio, "subwoofer_crossover", v.conversion.subwoofer_crossover);
+	read_in_range(audio, "balance", balance_range, v.conversion.balance);
+	read_bool(audio, "mono", v.conversion.mono);
 	read_strings(audio, "languages", v.audio_languages);
 
 	// Remembered handlers map extensions to handler IDs, and entries of other types are left out
@@ -198,6 +232,12 @@ bool settings_file::save(const settings& v) {
 	audio["surround_level"] = level_value(v.conversion.levels.surround);
 	audio["height_level"] = level_value(v.conversion.levels.height);
 	audio["lfe_level"] = level_value(v.conversion.levels.lfe);
+	audio["speaker_layout"] = v.conversion.speaker_layout;
+	audio["prevent_clipping"] = v.conversion.prevent_clipping;
+	audio["upmix"] = name_of(upmix_names, v.conversion.upmix);
+	audio["subwoofer_crossover"] = crossover_value(v.conversion.subwoofer_crossover);
+	audio["balance"] = v.conversion.balance;
+	audio["mono"] = v.conversion.mono;
 	audio["languages"] = v.audio_languages;
 
 	json& plugins = object_at(document, "plugins");

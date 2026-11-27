@@ -208,6 +208,7 @@ add_library(tegu_core STATIC
 	src/audio/audio_devices.cpp
 	src/audio/capture_output.cpp
 	src/audio/channel_mix.cpp
+	src/audio/crossover.cpp
 	src/audio/peak_limiter.cpp
 	src/audio/resampler.cpp
 	src/audio/speaker_layout.cpp

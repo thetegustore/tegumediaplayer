@@ -9,9 +9,11 @@
 #include "support/check.hpp"
 #include "support/run.hpp"
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <string>
 
 using namespace tegu;
@@ -53,7 +55,7 @@ bool compare_with_swresample(std::string_view in_name, std::span<const tegu_spea
 	av_channel_layout_uninit(&out_layout);
 	if (ret < 0)
 		return false;
-	std::vector<double> ours = mix_matrix(in, out, levels);
+	std::vector<double> ours = mix_matrix(in, out, {levels});
 	bool has_lfe2 = std::ranges::find(in, LFE2) != in.end();
 	for (size_t o = 0; o < out.size(); o++) {
 		for (size_t i = 0; i < in.size(); i++) {
@@ -88,7 +90,7 @@ void each_named_layout_mixes_as_swresample_does() {
 
 // The weight of the input channel of the speaker in the output channel of the speaker
 double weight(std::span<const tegu_speaker> in, tegu_speaker from, std::span<const tegu_speaker> out, tegu_speaker to, const downmix_levels& levels = {}) {
-	std::vector<double> m = mix_matrix(in, out, levels);
+	std::vector<double> m = mix_matrix(in, out, {levels});
 	auto i = size_t(std::ranges::find(in, from) - in.begin());
 	auto o = size_t(std::ranges::find(out, to) - out.begin());
 	return m[o * in.size() + i];
@@ -182,6 +184,234 @@ void a_downmix_adds_its_channels() {
 	CHECK(std::fabs(out[1] - float(2 + r * 3 + r * 6)) < 1e-6f);
 }
 
+void prevent_clipping_keeps_every_row_sum_at_most_one() {
+	const named_layout targets[] = {{"mono", mono}, {"stereo", stereo}, {"5.1", surround_5_1}, {"7.1", surround_7_1}};
+	const mix_options cases[] = {
+		{downmix_levels{}, true, upmix_mode::off, 0, false},
+		{downmix_levels{1.0, 1.0, 1.0, 1.0}, true, upmix_mode::off, 0, false},
+		{downmix_levels{}, true, upmix_mode::copy, 0, false},
+		{downmix_levels{}, true, upmix_mode::matrix, 0, false},
+		{downmix_levels{}, true, upmix_mode::off, 0, true},
+	};
+	for (const mix_options& opt : cases) {
+		for (const named_layout& in : named) {
+			for (const named_layout& out : targets) {
+				std::vector<double> m = mix_matrix(in.speakers, out.speakers, opt);
+				for (size_t o = 0; o < out.speakers.size(); o++) {
+					double sum = 0;
+					for (size_t i = 0; i < in.speakers.size(); i++)
+						sum += std::fabs(m[o * in.speakers.size() + i]);
+					CHECK(sum <= 1.0 + 1e-12);
+					if (sum > 1.0 + 1e-12)
+						std::fprintf(stderr, "  %.*s to %.*s row %zu sum=%g\n", int(in.name.size()), in.name.data(), int(out.name.size()), out.name.data(), o, sum);
+				}
+			}
+		}
+	}
+
+	// Uniform scaling preserves relative speaker levels (e.g. 5.1 -> 3.1 scales FC/LFE along with FL/FR)
+	mix_options clipped;
+	clipped.prevent_clipping = true;
+	std::vector<double> m = mix_matrix(surround_5_1, surround_3_1, clipped);
+	double expected_scale = 1.0 / (1.0 + r); // FL row had FL(1) + BL(r)
+	CHECK(same(m[0 * 6 + 0], expected_scale));
+	CHECK(same(m[2 * 6 + 2], expected_scale));
+}
+
+void upmix_off_by_default_and_copy_places_front_channels() {
+	// Default options leave upmix off, so extra speakers stay silent
+	mix_options defaults;
+	CHECK(defaults.upmix == upmix_mode::off);
+	for (std::span<const tegu_speaker> out : {std::span<const tegu_speaker>(surround_5_1), std::span<const tegu_speaker>(surround_7_1)}) {
+		std::vector<double> m = mix_matrix(stereo, out, defaults);
+		CHECK(same(m[0 * 2 + 0], 1) && same(m[0 * 2 + 1], 0));
+		CHECK(same(m[1 * 2 + 0], 0) && same(m[1 * 2 + 1], 1));
+		for (size_t o = 2; o < out.size(); o++)
+			CHECK(same(m[o * 2 + 0], 0) && same(m[o * 2 + 1], 0));
+	}
+
+	// Copy to 5.1: FL/BL = L, FR/BR = R, FC = 0.5*(L+R), LFE = 0
+	mix_options copy;
+	copy.upmix = upmix_mode::copy;
+	{
+		std::vector<double> m = mix_matrix(stereo, surround_5_1, copy);
+		CHECK(same(m[0 * 2 + 0], 1) && same(m[0 * 2 + 1], 0));     // FL
+		CHECK(same(m[1 * 2 + 0], 0) && same(m[1 * 2 + 1], 1));     // FR
+		CHECK(same(m[2 * 2 + 0], 0.5) && same(m[2 * 2 + 1], 0.5)); // FC
+		CHECK(same(m[3 * 2 + 0], 0) && same(m[3 * 2 + 1], 0));     // LFE
+		CHECK(same(m[4 * 2 + 0], 1) && same(m[4 * 2 + 1], 0));     // BL
+		CHECK(same(m[5 * 2 + 0], 0) && same(m[5 * 2 + 1], 1));     // BR
+	}
+
+	// Copy to 7.1: FL/BL/SL = L, FR/BR/SR = R, FC = 0.5*(L+R), LFE = 0
+	{
+		std::vector<double> m = mix_matrix(stereo, surround_7_1, copy);
+		CHECK(same(m[4 * 2 + 0], 1) && same(m[4 * 2 + 1], 0)); // BL
+		CHECK(same(m[5 * 2 + 0], 0) && same(m[5 * 2 + 1], 1)); // BR
+		CHECK(same(m[6 * 2 + 0], 1) && same(m[6 * 2 + 1], 0)); // SL
+		CHECK(same(m[7 * 2 + 0], 0) && same(m[7 * 2 + 1], 1)); // SR
+	}
+
+	// Downmix layout gets Matrix whenever upmix isn't off; binaural never upmixes
+	CHECK(effective_upmix(downmix, surround_5_1, upmix_mode::off, false) == upmix_mode::off);
+	CHECK(effective_upmix(downmix, surround_5_1, upmix_mode::copy, false) == upmix_mode::matrix);
+	CHECK(effective_upmix(downmix, surround_5_1, upmix_mode::matrix, false) == upmix_mode::matrix);
+	CHECK(effective_upmix(binaural, surround_5_1, upmix_mode::copy, false) == upmix_mode::off);
+	CHECK(effective_upmix(binaural, surround_5_1, upmix_mode::matrix, false) == upmix_mode::off);
+}
+
+// Passive Dolby Surround encoding: Lt = L + r*C + r*S, Rt = R + r*C - r*S
+// Published passive decoder: C' = r*(Lt + Rt), S' = delay_20ms(bpf_100Hz_7kHz(r*(Lt - Rt)))
+void matrix_upmix_recovers_center_and_delayed_bandlimited_surround() {
+	constexpr int rate = 48000;
+	constexpr size_t delay_samples = size_t(rate / 50); // 20 ms = 960 samples
+	mix_options matrix_opt;
+	matrix_opt.upmix = upmix_mode::matrix;
+
+	// Pure center signal (1 kHz): Lt = r*C, Rt = r*C -> FC = 1.0*C, surrounds = 0
+	{
+		channel_mix mix(stereo, surround_5_1, matrix_opt, rate);
+		constexpr size_t frames = 4800;
+		std::vector<float> in(frames * 2), out(frames * 6);
+		double w = 2.0 * std::numbers::pi * 1000.0 / rate;
+		for (size_t n = 0; n < frames; n++) {
+			float c = float(std::sin(w * n));
+			in[n * 2 + 0] = float(r * c);
+			in[n * 2 + 1] = float(r * c);
+		}
+		mix.apply(in.data(), frames, out.data());
+		double fc_err = 0, sur_max = 0;
+		for (size_t n = 0; n < frames; n++) {
+			float c = float(std::sin(w * n));
+			fc_err = std::max(fc_err, std::fabs(double(out[n * 6 + 2]) - c));
+			sur_max = std::max(sur_max, std::fabs(double(out[n * 6 + 4])));
+			sur_max = std::max(sur_max, std::fabs(double(out[n * 6 + 5])));
+		}
+		CHECK(fc_err < 1e-5);
+		CHECK(sur_max < 1e-6);
+	}
+
+	// Pure surround burst (1 kHz) starting at frame 500: Lt = r*S, Rt = -r*S
+	// FC stays 0; BL and BR stay silent for 20 ms, then emerge at 1/sqrt(2) (~0.7071) each
+	{
+		// Also verifies downmix layout gets Matrix even when upmix == copy
+		mix_options copy_opt;
+		copy_opt.upmix = upmix_mode::copy;
+		channel_mix mix(downmix, surround_5_1, copy_opt, rate);
+		constexpr size_t start = 500;
+		constexpr size_t frames = 9600;
+		std::vector<float> in(frames * 2, 0.0f), out(frames * 6, 0.0f);
+		double w = 2.0 * std::numbers::pi * 1000.0 / rate;
+		for (size_t n = start; n < frames; n++) {
+			float s = float(std::sin(w * double(n - start)));
+			in[n * 2 + 0] = float(r * s);
+			in[n * 2 + 1] = float(-r * s);
+		}
+		mix.apply(in.data(), frames, out.data());
+
+		// Center stays silent throughout
+		double fc_max = 0;
+		for (size_t n = 0; n < frames; n++)
+			fc_max = std::max(fc_max, std::fabs(double(out[n * 6 + 2])));
+		CHECK(fc_max < 1e-6);
+
+		// Surround stays completely silent until start + delay_samples (20 ms)
+		double before_delay = 0;
+		for (size_t n = 0; n < start + delay_samples; n++)
+			before_delay = std::max(before_delay, std::fabs(double(out[n * 6 + 4])));
+		CHECK(before_delay < 1e-6);
+
+		// Surround starts right at start + delay_samples (within 2 samples since sin(0)==0)
+		double right_after = 0;
+		for (size_t n = start + delay_samples; n < start + delay_samples + 16; n++)
+			right_after = std::max(right_after, std::fabs(double(out[n * 6 + 4])));
+		CHECK(right_after > 0.1);
+
+		// Steady-state RMS on BL and BR equals 1/sqrt(2) * RMS(sine) within passband accuracy
+		double bl_sq = 0, br_sq = 0;
+		size_t count = frames - 4800;
+		for (size_t n = 4800; n < frames; n++) {
+			bl_sq += double(out[n * 6 + 4]) * out[n * 6 + 4];
+			br_sq += double(out[n * 6 + 5]) * out[n * 6 + 5];
+		}
+		double unit_rms = std::sqrt(0.5);
+		double bl_gain = std::sqrt(bl_sq / count) / unit_rms;
+		double br_gain = std::sqrt(br_sq / count) / unit_rms;
+		CHECK(std::fabs(bl_gain - r) < 0.02);
+		CHECK(std::fabs(br_gain - r) < 0.02);
+
+		// Reset clears the 20 ms delay buffer
+		mix.reset();
+		std::vector<float> silence(delay_samples * 2, 0.0f), after_reset(delay_samples * 6, 0.0f);
+		mix.apply(silence.data(), delay_samples, after_reset.data());
+		CHECK(std::ranges::all_of(after_reset, [](float v) { return v == 0.0f; }));
+	}
+
+	// Band-limiting (100 Hz - 7 kHz) attenuates out-of-band surround content (30 Hz and 15 kHz)
+	auto surround_gain_at = [&](double freq_hz) {
+		channel_mix mix(stereo, surround_4_0, matrix_opt, rate); // 1 surround (BC), unity passband gain
+		constexpr size_t frames = 24000;
+		std::vector<float> in(frames * 2), out(frames * 4);
+		double w = 2.0 * std::numbers::pi * freq_hz / rate;
+		for (size_t n = 0; n < frames; n++) {
+			float s = float(std::sin(w * n));
+			in[n * 2 + 0] = float(r * s);
+			in[n * 2 + 1] = float(-r * s);
+		}
+		mix.apply(in.data(), frames, out.data());
+		double bc_sq = 0;
+		size_t settle = frames / 2;
+		for (size_t n = settle; n < frames; n++)
+			bc_sq += double(out[n * 4 + 3]) * out[n * 4 + 3];
+		return std::sqrt(bc_sq / (frames - settle)) / std::sqrt(0.5);
+	};
+	CHECK(std::fabs(surround_gain_at(1000.0) - 1.0) < 0.02);
+	CHECK(surround_gain_at(30.0) < 0.15);
+	CHECK(surround_gain_at(15000.0) < 0.25);
+}
+
+void balance_and_mono_give_expected_gains() {
+	// Balance attenuates the opposite side linearly while leaving center/LFE untouched
+	{
+		mix_options left;
+		left.balance = -50;
+		std::vector<double> m = mix_matrix(surround_5_1, surround_5_1, left);
+		CHECK(same(m[0 * 6 + 0], 1.0)); // FL
+		CHECK(same(m[1 * 6 + 1], 0.5)); // FR
+		CHECK(same(m[2 * 6 + 2], 1.0)); // FC
+		CHECK(same(m[3 * 6 + 3], 1.0)); // LFE
+		CHECK(same(m[4 * 6 + 4], 1.0)); // BL
+		CHECK(same(m[5 * 6 + 5], 0.5)); // BR
+
+		mix_options hard_right;
+		hard_right.balance = 100;
+		std::vector<double> mr = mix_matrix(stereo, stereo, hard_right);
+		CHECK(same(mr[0 * 2 + 0], 0.0));
+		CHECK(same(mr[1 * 2 + 1], 1.0));
+	}
+
+	// Mono mixes all channels into each full-range speaker identically
+	{
+		mix_options mono_opt;
+		mono_opt.mono = true;
+		std::vector<double> m = mix_matrix(stereo, stereo, mono_opt);
+		CHECK(same(m[0 * 2 + 0], r) && same(m[0 * 2 + 1], r));
+		CHECK(same(m[1 * 2 + 0], r) && same(m[1 * 2 + 1], r));
+
+		// With prevent clipping on, stereo mono folds down to 0.5 + 0.5
+		mono_opt.prevent_clipping = true;
+		std::vector<double> mc = mix_matrix(stereo, stereo, mono_opt);
+		CHECK(same(mc[0 * 2 + 0], 0.5) && same(mc[0 * 2 + 1], 0.5));
+		CHECK(same(mc[1 * 2 + 0], 0.5) && same(mc[1 * 2 + 1], 0.5));
+
+		// Mono + hard-left balance puts full mono mix on left and silences right
+		mono_opt.balance = -100;
+		std::vector<double> ml = mix_matrix(stereo, stereo, mono_opt);
+		CHECK(same(ml[0 * 2 + 0], 0.5) && same(ml[0 * 2 + 1], 0.5));
+		CHECK(same(ml[1 * 2 + 0], 0.0) && same(ml[1 * 2 + 1], 0.0));
+	}
+}
+
 }
 
 int main() {
@@ -193,6 +423,10 @@ int main() {
 		{"downmix_and_binaural_play_on_the_front_pair", downmix_and_binaural_play_on_the_front_pair},
 		{"a_mix_of_one_speaker_each_copies", a_mix_of_one_speaker_each_copies},
 		{"a_downmix_adds_its_channels", a_downmix_adds_its_channels},
+		{"prevent_clipping_keeps_every_row_sum_at_most_one", prevent_clipping_keeps_every_row_sum_at_most_one},
+		{"upmix_off_by_default_and_copy_places_front_channels", upmix_off_by_default_and_copy_places_front_channels},
+		{"matrix_upmix_recovers_center_and_delayed_bandlimited_surround", matrix_upmix_recovers_center_and_delayed_bandlimited_surround},
+		{"balance_and_mono_give_expected_gains", balance_and_mono_give_expected_gains},
 	};
 	return test::run_tests(tests);
 }

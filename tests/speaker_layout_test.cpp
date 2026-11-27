@@ -96,6 +96,35 @@ void a_mask_out_of_order_or_past_its_bits_is_none() {
 	CHECK(layouts::channel_mask(layouts::downmix) == 0);
 }
 
+void speaker_sides_and_output_layout_override() {
+	CHECK(speaker_side(TEGU_SPEAKER_FRONT_LEFT) == -1);
+	CHECK(speaker_side(TEGU_SPEAKER_BACK_LEFT) == -1);
+	CHECK(speaker_side(TEGU_SPEAKER_SIDE_LEFT) == -1);
+	CHECK(speaker_side(TEGU_SPEAKER_FRONT_RIGHT) == 1);
+	CHECK(speaker_side(TEGU_SPEAKER_BACK_RIGHT) == 1);
+	CHECK(speaker_side(TEGU_SPEAKER_SIDE_RIGHT) == 1);
+	CHECK(speaker_side(TEGU_SPEAKER_FRONT_CENTER) == 0);
+	CHECK(speaker_side(TEGU_SPEAKER_LOW_FREQUENCY) == 0);
+	CHECK(speaker_side(TEGU_SPEAKER_UNKNOWN) == 0);
+
+	// Empty or unknown name keeps the device's reported layout
+	CHECK(resolve_output_speakers(layouts::surround_5_1_side, "") == speaker_layout(layouts::surround_5_1_side.begin(), layouts::surround_5_1_side.end()));
+	CHECK(resolve_output_speakers(layouts::surround_5_1_side, "bogus") == speaker_layout(layouts::surround_5_1_side.begin(), layouts::surround_5_1_side.end()));
+
+	// Same channel count replaces the reported layout directly
+	CHECK(resolve_output_speakers(layouts::surround_5_1_side, "5.1") == speaker_layout(layouts::surround_5_1.begin(), layouts::surround_5_1.end()));
+	CHECK(resolve_output_speakers(layouts::hexagonal, "5.1") == speaker_layout(layouts::surround_5_1.begin(), layouts::surround_5_1.end()));
+
+	// Fewer channels than the device places chosen speakers on their device slots and silences the rest
+	speaker_layout stereo_on_51 = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN};
+	CHECK(resolve_output_speakers(layouts::surround_5_1, "stereo") == stereo_on_51);
+	speaker_layout side_51_on_71 = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_FRONT_CENTER, TEGU_SPEAKER_LOW_FREQUENCY, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_SIDE_LEFT, TEGU_SPEAKER_SIDE_RIGHT};
+	CHECK(resolve_output_speakers(layouts::surround_7_1, "5.1(side)") == side_51_on_71);
+
+	// More channels than the device keeps the device's channel count
+	CHECK(resolve_output_speakers(layouts::stereo, "5.1") == speaker_layout(layouts::stereo.begin(), layouts::stereo.end()));
+}
+
 }
 
 int main() {
@@ -106,6 +135,7 @@ int main() {
 		{"a_layout_is_named_whatever_its_order", a_layout_is_named_whatever_its_order},
 		{"a_name_gives_its_layout", a_name_gives_its_layout},
 		{"a_mask_out_of_order_or_past_its_bits_is_none", a_mask_out_of_order_or_past_its_bits_is_none},
+		{"speaker_sides_and_output_layout_override", speaker_sides_and_output_layout_override},
 	};
 	return test::run_tests(tests);
 }

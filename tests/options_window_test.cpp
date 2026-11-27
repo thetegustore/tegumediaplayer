@@ -7,6 +7,7 @@
 #include "app/window_text.hpp"
 #include "audio/audio_devices.hpp"
 #include "ui_strings.hpp"
+#include "util/utf8.hpp"
 
 #include <commctrl.h>
 #include <objbase.h>
@@ -240,6 +241,13 @@ void the_default_device_shows_its_name() {
 	SendMessageW(devices, CB_GETLBTEXT, 0, reinterpret_cast<LPARAM>(first));
 	std::optional<audio_device> device = default_audio_device();
 	CHECK(first == (device ? format_ui_string(str::audio_page::default_device, device->name) : std::wstring(ui_string(str::audio_page::default_device_unknown))));
+
+	HWND layouts = f.control_after(str::audio_page::speaker_layout_label);
+	CHECK(layouts && GetParent(layouts) == f.window.page_area());
+	wchar_t first_layout[256] = {};
+	SendMessageW(layouts, CB_GETLBTEXT, 0, reinterpret_cast<LPARAM>(first_layout));
+	bool has_layout = device && !device->layout.empty();
+	CHECK(first_layout == (has_layout ? format_ui_string(str::audio_page::speaker_layout_default, from_utf8(device->layout)) : std::wstring(ui_string(str::audio_page::speaker_layout_default_unknown))));
 }
 
 void language_help_is_a_question_mark_with_a_tooltip() {
@@ -472,7 +480,7 @@ void save_keeps_every_setting() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}};
+	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"xm", "openmpt"}};

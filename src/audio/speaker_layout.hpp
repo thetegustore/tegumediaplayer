@@ -39,4 +39,12 @@ std::string_view speaker_short_name(tegu_speaker speaker);
 // Whether the player plays the speaker's channel. A channel of unknown position stays silent.
 bool has_position(tegu_speaker speaker);
 
+// Which side of the listener a speaker sits on: -1 for left, +1 for right, 0 for center or unknown
+int speaker_side(tegu_speaker speaker);
+
+// The speakers to mix into for a device with the reported layout, when the user may have overridden
+// the layout with a named layout from tegu/layouts.h. Always returns the same channel count as
+// reported.
+speaker_layout resolve_output_speakers(std::span<const tegu_speaker> reported, std::string_view chosen_name);
+
 }

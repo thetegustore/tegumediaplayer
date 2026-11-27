@@ -69,7 +69,7 @@ void wrong_types_give_defaults() {
 void unknown_choices_give_defaults() {
 	temporary_folder folder;
 	std::filesystem::path path = folder.path / "settings.json";
-	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}})");
+	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}, "audio": {"speaker_layout": "99.9", "upmix": "surround", "subwoofer_crossover": "low"}})");
 	CHECK(settings_file(path).load() == settings{});
 }
 
@@ -92,7 +92,7 @@ void every_setting_loads_back() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}};
+	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"", "ffmpeg"}, {"xm", "openmpt"}};
@@ -162,13 +162,23 @@ void downmix_levels_read_as_decibels() {
 void numbers_out_of_range_come_into_range() {
 	temporary_folder folder;
 	std::filesystem::path path = folder.path / "settings.json";
-	write_text(path, R"({"playback": {"seek_step": 0, "seek_step_long": 9000}, "video": {"sdr_white": 5000, "hdr_brightness": 1}, "audio": {"volume_step": -3}})");
+	write_text(path, R"({"playback": {"seek_step": 0, "seek_step_long": 9000}, "video": {"sdr_white": 5000, "hdr_brightness": 1}, "audio": {"volume_step": -3, "balance": -500, "subwoofer_crossover": 10}})");
 	settings values = settings_file(path).load();
 	CHECK(values.seek_step == seek_step_range.min);
 	CHECK(values.seek_step_long == seek_step_range.max);
 	CHECK(values.video.sdr_white == sdr_white_range.max);
 	CHECK(values.video.hdr_brightness == hdr_brightness_range.min);
 	CHECK(values.volume_step == volume_step_range.min);
+	CHECK(values.conversion.balance == balance_range.min);
+	CHECK(values.conversion.subwoofer_crossover == 40);
+
+	write_text(path, R"({"audio": {"balance": 500, "subwoofer_crossover": 900}})");
+	values = settings_file(path).load();
+	CHECK(values.conversion.balance == balance_range.max);
+	CHECK(values.conversion.subwoofer_crossover == 200);
+
+	write_text(path, R"({"audio": {"subwoofer_crossover": "off"}})");
+	CHECK(settings_file(path).load().conversion.subwoofer_crossover == 0);
 }
 
 void default_path_is_in_app_data() {

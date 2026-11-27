@@ -139,4 +139,71 @@ bool has_position(tegu_speaker speaker) {
 	return speaker != TEGU_SPEAKER_UNKNOWN;
 }
 
+int speaker_side(tegu_speaker speaker) {
+	switch (speaker) {
+	case TEGU_SPEAKER_FRONT_LEFT:
+	case TEGU_SPEAKER_BACK_LEFT:
+	case TEGU_SPEAKER_FRONT_LEFT_OF_CENTER:
+	case TEGU_SPEAKER_SIDE_LEFT:
+	case TEGU_SPEAKER_TOP_FRONT_LEFT:
+	case TEGU_SPEAKER_TOP_BACK_LEFT:
+	case TEGU_SPEAKER_DOWNMIX_LEFT:
+	case TEGU_SPEAKER_WIDE_LEFT:
+	case TEGU_SPEAKER_SURROUND_DIRECT_LEFT:
+	case TEGU_SPEAKER_TOP_SIDE_LEFT:
+	case TEGU_SPEAKER_BOTTOM_FRONT_LEFT:
+	case TEGU_SPEAKER_SIDE_SURROUND_LEFT:
+	case TEGU_SPEAKER_TOP_SURROUND_LEFT:
+	case TEGU_SPEAKER_BINAURAL_LEFT:
+		return -1;
+	case TEGU_SPEAKER_FRONT_RIGHT:
+	case TEGU_SPEAKER_BACK_RIGHT:
+	case TEGU_SPEAKER_FRONT_RIGHT_OF_CENTER:
+	case TEGU_SPEAKER_SIDE_RIGHT:
+	case TEGU_SPEAKER_TOP_FRONT_RIGHT:
+	case TEGU_SPEAKER_TOP_BACK_RIGHT:
+	case TEGU_SPEAKER_DOWNMIX_RIGHT:
+	case TEGU_SPEAKER_WIDE_RIGHT:
+	case TEGU_SPEAKER_SURROUND_DIRECT_RIGHT:
+	case TEGU_SPEAKER_TOP_SIDE_RIGHT:
+	case TEGU_SPEAKER_BOTTOM_FRONT_RIGHT:
+	case TEGU_SPEAKER_SIDE_SURROUND_RIGHT:
+	case TEGU_SPEAKER_TOP_SURROUND_RIGHT:
+	case TEGU_SPEAKER_BINAURAL_RIGHT:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+speaker_layout resolve_output_speakers(std::span<const tegu_speaker> reported, std::string_view chosen_name) {
+	if (chosen_name.empty())
+		return speaker_layout(reported.begin(), reported.end());
+	speaker_layout chosen = layout_of_name(chosen_name);
+	if (chosen.empty())
+		return speaker_layout(reported.begin(), reported.end());
+	if (chosen.size() == reported.size())
+		return chosen;
+	if (chosen.size() < reported.size()) {
+		// When every chosen speaker exists on the reported device, put each on its reported channel
+		// and leave the remaining device channels silent. Otherwise place them from channel 0 on.
+		speaker_layout mapped(reported.size(), TEGU_SPEAKER_UNKNOWN);
+		bool all_found = true;
+		for (tegu_speaker s : chosen) {
+			auto it = std::ranges::find(reported, s);
+			if (it == reported.end()) {
+				all_found = false;
+				break;
+			}
+			mapped[size_t(it - reported.begin())] = s;
+		}
+		if (all_found)
+			return mapped;
+		chosen.resize(reported.size(), TEGU_SPEAKER_UNKNOWN);
+		return chosen;
+	}
+	chosen.resize(reported.size());
+	return chosen;
+}
+
 }

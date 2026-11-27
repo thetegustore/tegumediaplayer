@@ -4,9 +4,12 @@
 #include "app/options/options_pages.hpp"
 #include "app/window_text.hpp"
 #include "audio/audio_devices.hpp"
+#include "audio/crossover.hpp"
 #include "ui_strings.hpp"
 #include "util/number_format.hpp"
 #include "util/utf8.hpp"
+
+#include <tegu/layouts.h>
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +24,12 @@ constexpr choice_item<resampler_kind> resamplers[] = {
 	{resampler_kind::cubic, str::audio_page::resampler_cubic},
 	{resampler_kind::linear, str::audio_page::resampler_linear},
 	{resampler_kind::nearest, str::audio_page::resampler_nearest},
+};
+
+constexpr choice_item<upmix_mode> upmixes[] = {
+	{upmix_mode::off, str::audio_page::upmix_off},
+	{upmix_mode::copy, str::audio_page::upmix_copy},
+	{upmix_mode::matrix, str::audio_page::upmix_matrix},
 };
 
 // The steps of a downmix level, from 0 dB down, then off
@@ -48,6 +57,28 @@ double selected_level(HWND list) {
 	return index >= 0 && size_t(index) < std::size(downmix_level_steps) ? downmix_factor(downmix_level_steps[index]) : 0;
 }
 
+// Off, then the crossover frequencies in Hz
+std::vector<std::wstring> crossover_names() {
+	std::vector<std::wstring> names = {std::wstring(ui_string(str::audio_page::crossover_off))};
+	for (int hz : crossover_steps)
+		names.push_back(format_ui_string(str::audio_page::hertz, hz));
+	return names;
+}
+
+void select_crossover(HWND list, int hz) {
+	if (hz <= 0) {
+		select(list, 0);
+		return;
+	}
+	auto nearest = std::ranges::min_element(crossover_steps, {}, [&](int step) { return std::abs(step - hz); });
+	select(list, 1 + int(nearest - std::begin(crossover_steps)));
+}
+
+int selected_crossover(HWND list) {
+	int index = selected(list);
+	return index >= 1 && size_t(index - 1) < std::size(crossover_steps) ? crossover_steps[index - 1] : 0;
+}
+
 class audio_page final : public options_page {
 public:
 	std::string_view id() const override { return "audio"; }
@@ -61,9 +92,19 @@ public:
 		std::optional<audio_device> default_device = default_audio_device();
 		std::vector<std::wstring> names = {default_device ? format_ui_string(s::default_device, default_device->name) : std::wstring(ui_string(s::default_device_unknown))};
 		m_device_ids = {L""};
+		m_device_layouts = {default_device ? default_device->layout : std::string()};
 		for (audio_device& d : audio_devices()) {
 			names.push_back(std::move(d.name));
 			m_device_ids.push_back(std::move(d.id));
+			m_device_layouts.push_back(std::move(d.layout));
+		}
+
+		// Default (device layout) comes first (empty), followed by every named layout in the table
+		std::vector<std::wstring> layout_names = {default_layout_label(m_device_layouts[0])};
+		m_layout_ids = {""};
+		for (const layouts::named_layout& l : layouts::named) {
+			layout_names.push_back(from_utf8(l.name));
+			m_layout_ids.emplace_back(l.name);
 		}
 
 		m_rows.create(window);
@@ -75,11 +116,17 @@ public:
 		m_remember_volume = m_rows.add_check(ui_string(s::remember_volume).data());
 		m_limiter = m_rows.add_check(ui_string(s::limiter).data());
 		m_rows.add_heading(ui_string(s::speakers_heading).data());
+		m_speaker_layout = m_rows.add_choice(ui_string(s::speaker_layout_label).data(), layout_names, ui_string(s::speaker_layout_help).data());
 		std::vector<std::wstring> levels = level_names();
 		m_center_level = m_rows.add_choice(ui_string(s::center_level).data(), levels, ui_string(s::levels_help).data());
 		m_surround_level = m_rows.add_choice(ui_string(s::surround_level).data(), levels, ui_string(s::levels_help).data());
 		m_height_level = m_rows.add_choice(ui_string(s::height_level).data(), levels, ui_string(s::levels_help).data());
 		m_lfe_level = m_rows.add_choice(ui_string(s::lfe_level).data(), levels, ui_string(s::levels_help).data());
+		m_prevent_clipping = m_rows.add_check(ui_string(s::prevent_clipping).data(), ui_string(s::prevent_clipping_help).data());
+		m_upmix = m_rows.add_choice(ui_string(s::upmix_label).data(), choice_names(upmixes), ui_string(s::upmix_help).data());
+		m_crossover = m_rows.add_choice(ui_string(s::crossover_label).data(), crossover_names(), ui_string(s::crossover_help).data());
+		m_balance = m_rows.add_number(ui_string(s::balance_label).data(), balance_range, ui_string(s::percent_unit).data(), ui_string(s::balance_help).data());
+		m_mono = m_rows.add_check(ui_string(s::mono).data(), ui_string(s::mono_help).data());
 		m_rows.add_heading(ui_string(s::speed_heading).data());
 		m_resampler = m_rows.add_choice(ui_string(s::resampler_label).data(), choice_names(resamplers), ui_string(s::resampler_help).data());
 		m_filter_length = m_rows.add_number(ui_string(s::filter_length_label).data(), filter_length_range, ui_string(s::zero_crossings_unit).data());
@@ -90,23 +137,42 @@ public:
 	int layout(const RECT& area, HFONT font) override { return m_rows.layout(area, font); }
 	void show(bool visible) override { m_rows.show(visible); }
 
+	bool command(HWND control, UINT code) override {
+		if (control == m_device && code == CBN_SELCHANGE) {
+			update_default_layout_label();
+			return true;
+		}
+		return false;
+	}
+
 	void load(const settings& values) override {
 		// A device that isn't plugged in keeps its place in the list, so OK doesn't lose it
 		auto it = std::find(m_device_ids.begin(), m_device_ids.end(), values.audio_device);
 		if (it == m_device_ids.end()) {
 			SendMessageW(m_device, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(ui_string(str::audio_page::device_not_connected).data()));
 			it = m_device_ids.insert(m_device_ids.end(), values.audio_device);
+			m_device_layouts.push_back(m_device_layouts[0]);
 		}
 		select(m_device, int(it - m_device_ids.begin()));
+		update_default_layout_label();
 
 		set_number(m_buffer, values.audio_buffer);
 		set_number(m_volume_step, values.volume_step);
 		set_checked(m_remember_volume, values.remember_volume);
 		set_checked(m_limiter, values.limiter);
+
+		auto layout_it = std::find(m_layout_ids.begin(), m_layout_ids.end(), values.conversion.speaker_layout);
+		select(m_speaker_layout, layout_it != m_layout_ids.end() ? int(layout_it - m_layout_ids.begin()) : 0);
 		select_level(m_center_level, values.conversion.levels.center);
 		select_level(m_surround_level, values.conversion.levels.surround);
 		select_level(m_height_level, values.conversion.levels.height);
 		select_level(m_lfe_level, values.conversion.levels.lfe);
+		set_checked(m_prevent_clipping, values.conversion.prevent_clipping);
+		select_value(m_upmix, upmixes, values.conversion.upmix);
+		select_crossover(m_crossover, values.conversion.subwoofer_crossover);
+		set_number(m_balance, values.conversion.balance);
+		set_checked(m_mono, values.conversion.mono);
+
 		select_value(m_resampler, resamplers, values.conversion.resampler);
 		set_number(m_filter_length, values.conversion.zero_crossings);
 
@@ -123,10 +189,19 @@ public:
 		values.volume_step = number(m_volume_step);
 		values.remember_volume = checked(m_remember_volume);
 		values.limiter = checked(m_limiter);
+
+		int layout_index = selected(m_speaker_layout);
+		values.conversion.speaker_layout = layout_index >= 0 && size_t(layout_index) < m_layout_ids.size() ? m_layout_ids[size_t(layout_index)] : "";
 		values.conversion.levels.center = selected_level(m_center_level);
 		values.conversion.levels.surround = selected_level(m_surround_level);
 		values.conversion.levels.height = selected_level(m_height_level);
 		values.conversion.levels.lfe = selected_level(m_lfe_level);
+		values.conversion.prevent_clipping = checked(m_prevent_clipping);
+		values.conversion.upmix = selected_value(m_upmix, upmixes);
+		values.conversion.subwoofer_crossover = selected_crossover(m_crossover);
+		values.conversion.balance = number(m_balance);
+		values.conversion.mono = checked(m_mono);
+
 		values.conversion.resampler = selected_value(m_resampler, resamplers);
 		values.conversion.zero_crossings = number(m_filter_length);
 
@@ -145,17 +220,41 @@ public:
 	}
 
 private:
+	static std::wstring default_layout_label(std::string_view layout) {
+		namespace s = str::audio_page;
+		return layout.empty() ? std::wstring(ui_string(s::speaker_layout_default_unknown)) : format_ui_string(s::speaker_layout_default, from_utf8(layout));
+	}
+
+	void update_default_layout_label() {
+		int device = selected(m_device);
+		std::string_view layout = device >= 0 && size_t(device) < m_device_layouts.size() ? m_device_layouts[size_t(device)] : std::string_view();
+		int current = selected(m_speaker_layout);
+		SendMessageW(m_speaker_layout, CB_DELETESTRING, 0, 0);
+		std::wstring label = default_layout_label(layout);
+		SendMessageW(m_speaker_layout, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+		if (current >= 0)
+			select(m_speaker_layout, current);
+	}
+
 	option_rows m_rows;
-	std::vector<std::wstring> m_device_ids; // in the order of the device list
+	std::vector<std::wstring> m_device_ids;    // in the order of the device list
+	std::vector<std::string> m_device_layouts; // reported layout of each entry in the device list
+	std::vector<std::string> m_layout_ids;     // in the order of the speaker layout list
 	HWND m_device = nullptr;
 	HWND m_buffer = nullptr;
 	HWND m_volume_step = nullptr;
 	HWND m_remember_volume = nullptr;
 	HWND m_limiter = nullptr;
+	HWND m_speaker_layout = nullptr;
 	HWND m_center_level = nullptr;
 	HWND m_surround_level = nullptr;
 	HWND m_height_level = nullptr;
 	HWND m_lfe_level = nullptr;
+	HWND m_prevent_clipping = nullptr;
+	HWND m_upmix = nullptr;
+	HWND m_crossover = nullptr;
+	HWND m_balance = nullptr;
+	HWND m_mono = nullptr;
 	HWND m_resampler = nullptr;
 	HWND m_filter_length = nullptr;
 	HWND m_languages = nullptr;

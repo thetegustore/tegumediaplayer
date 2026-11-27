@@ -48,6 +48,7 @@ inline constexpr int_range audio_buffer_range = {10, 1000};
 inline constexpr int_range sdr_white_range = {80, 500};
 inline constexpr int_range hdr_brightness_range = {10, 200};
 inline constexpr int_range filter_length_range = {resampler::min_zero_crossings, resampler::max_zero_crossings};
+inline constexpr int_range balance_range = {-100, 100};
 
 // What the user sets in the options window, kept between runs. Each value has its default here, for
 // when the settings file doesn't give one.

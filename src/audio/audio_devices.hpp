@@ -7,8 +7,9 @@
 namespace tegu {
 
 struct audio_device {
-	std::wstring id;   // the endpoint ID, which stays the same across restarts
-	std::wstring name; // as Windows' sound settings show it
+	std::wstring id;    // the endpoint ID, which stays the same across restarts
+	std::wstring name;  // as Windows' sound settings show it
+	std::string layout; // the speaker layout Windows reports for it, such as "stereo", or empty
 };
 
 // The output devices that are plugged in and working. The calling thread must have COM initialized.

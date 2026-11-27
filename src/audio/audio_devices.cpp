@@ -1,7 +1,11 @@
 #include "audio/audio_devices.hpp"
 
+#include "audio/speaker_layout.hpp"
+
 #include <windows.h>
+#include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <mmreg.h>
 #include <wrl/client.h>
 
 // Defines the property keys here rather than only declaring them
@@ -21,6 +25,22 @@ ComPtr<IMMDeviceEnumerator> device_enumerator() {
 	return enumerator;
 }
 
+std::string reported_layout(IMMDevice& device) {
+	ComPtr<IAudioClient> client;
+	if (FAILED(device.Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client)))
+		return {};
+	WAVEFORMATEX* mix = nullptr;
+	if (FAILED(client->GetMixFormat(&mix)) || !mix)
+		return {};
+	uint32_t mask = mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE ? reinterpret_cast<WAVEFORMATEXTENSIBLE*>(mix)->dwChannelMask : 0;
+	int channels = mix->nChannels;
+	CoTaskMemFree(mix);
+	if (channels <= 0)
+		return {};
+	speaker_layout speakers = speakers_of_mask(mask);
+	return describe_layout(speakers.size() == size_t(channels) ? speakers : usual_layout(channels));
+}
+
 std::optional<audio_device> describe(IMMDevice& device) {
 	LPWSTR id = nullptr;
 	if (FAILED(device.GetId(&id)))
@@ -37,6 +57,7 @@ std::optional<audio_device> describe(IMMDevice& device) {
 	PropVariantClear(&name);
 	if (d.name.empty())
 		d.name = d.id;
+	d.layout = reported_layout(device);
 	return d;
 }
 

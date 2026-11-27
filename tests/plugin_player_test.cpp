@@ -281,6 +281,97 @@ void a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker() {
 	CHECK(audio_field(info, ui_string(str::media_info::speakers)) == L"5.1");
 }
 
+// RMS of one channel in interleaved samples
+double channel_rms(const std::vector<float>& samples, size_t channels, size_t channel) {
+	size_t frames = samples.size() / channels;
+	if (frames == 0)
+		return 0;
+	double sum = 0;
+	for (size_t i = 0; i < frames; i++) {
+		double v = samples[i * channels + channel];
+		sum += v * v;
+	}
+	return std::sqrt(sum / double(frames));
+}
+
+// A device whose mask reports hexagonal (FL FR FC BL BR BC = 0x137) plays the chosen 5.1 layout
+// instead, putting LFE/BL/BR on channels 3/4/5
+void speaker_layout_override_plays_the_chosen_layout() {
+	fixture f({48000, 6, 0x137});
+	audio_conversion conv;
+	conv.speaker_layout = "5.1";
+	f.p->set_conversion(conv);
+	f.audio->start_recording();
+	f.open(L"surround.tegutest", "speakers_51");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }, 4));
+	Sleep(500);
+	std::vector<float> heard = f.audio->stop_recording();
+	const double expected[6] = {500, 700, 300, 400, 600, 200};
+	for (size_t c = 0; c < 6; c++) {
+		double hz = frequency(heard, 6, c);
+		CHECK(std::fabs(hz - expected[c]) < 30);
+	}
+}
+
+// Speaker settings take effect live while a file plays: upmix, balance, mono, prevent clipping,
+// subwoofer crossover and speaker layout
+void speaker_settings_apply_while_playing() {
+	fixture f({48000, 6, 0x3f});
+	f.p->set_repeat(true);
+	f.open(L"tone.tegutest", "tone");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }, 4));
+
+	auto capture = [&](const audio_conversion& conv) {
+		f.p->set_conversion(conv);
+		Sleep(120); // let the active 20 ms buffer drain and pick up the new conversion
+		f.audio->start_recording();
+		Sleep(200);
+		return f.audio->stop_recording();
+	};
+
+	// Default: stereo plays on FL/FR only; FC/LFE/BL/BR stay silent
+	audio_conversion conv;
+	std::vector<float> heard = capture(conv);
+	CHECK(channel_rms(heard, 6, 0) > 0.05 && channel_rms(heard, 6, 1) > 0.05);
+	CHECK(channel_rms(heard, 6, 2) < 1e-5 && channel_rms(heard, 6, 3) < 1e-5 && channel_rms(heard, 6, 4) < 1e-5 && channel_rms(heard, 6, 5) < 1e-5);
+
+	// Upmix Copy: FC, BL and BR all sound live
+	conv.upmix = upmix_mode::copy;
+	heard = capture(conv);
+	CHECK(channel_rms(heard, 6, 2) > 0.05 && channel_rms(heard, 6, 4) > 0.05 && channel_rms(heard, 6, 5) > 0.05);
+
+	// Balance -100: right speakers (FR, BR) go silent while left (FL, BL) and center (FC) stay loud
+	conv.balance = -100;
+	heard = capture(conv);
+	CHECK(channel_rms(heard, 6, 0) > 0.05 && channel_rms(heard, 6, 2) > 0.05 && channel_rms(heard, 6, 4) > 0.05);
+	CHECK(channel_rms(heard, 6, 1) < 1e-5 && channel_rms(heard, 6, 5) < 1e-5);
+
+	// Mono + Balance 0 + Prevent clipping: every full-range speaker plays identically, lower than unclipped
+	conv.balance = 0;
+	conv.upmix = upmix_mode::off;
+	conv.mono = true;
+	conv.prevent_clipping = false;
+	std::vector<float> mono_unclipped = capture(conv);
+	double unclipped_fl = channel_rms(mono_unclipped, 6, 0);
+	CHECK(unclipped_fl > 0.05 && std::fabs(channel_rms(mono_unclipped, 6, 2) - unclipped_fl) < 0.01);
+
+	conv.prevent_clipping = true;
+	std::vector<float> mono_clipped = capture(conv);
+	CHECK(channel_rms(mono_clipped, 6, 0) < unclipped_fl * 0.8);
+
+	// Subwoofer crossover: moves low-frequency energy into LFE live
+	conv.subwoofer_crossover = 200;
+	heard = capture(conv);
+	CHECK(channel_rms(heard, 6, 3) > 0.01);
+
+	// Speaker layout override to stereo: channels 2..5 go silent live
+	conv.subwoofer_crossover = 0;
+	conv.speaker_layout = "stereo";
+	heard = capture(conv);
+	CHECK(channel_rms(heard, 6, 0) > 0.05 && channel_rms(heard, 6, 1) > 0.05);
+	CHECK(channel_rms(heard, 6, 2) < 1e-5 && channel_rms(heard, 6, 3) < 1e-5 && channel_rms(heard, 6, 4) < 1e-5 && channel_rms(heard, 6, 5) < 1e-5);
+}
+
 // The tone is on the channel of unknown position only, which no speaker plays, and the media
 // information notes the channel
 void a_channel_of_unknown_position_is_silent() {
@@ -637,6 +728,8 @@ int wmain(int argc, wchar_t** argv) {
 		{"a_file_for_a_plugin_the_player_lacks_fails_to_open", a_file_for_a_plugin_the_player_lacks_fails_to_open},
 		{"a_file_no_plugin_claims_fails_to_open", a_file_no_plugin_claims_fails_to_open},
 		{"a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker", a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker},
+		{"speaker_layout_override_plays_the_chosen_layout", speaker_layout_override_plays_the_chosen_layout},
+		{"speaker_settings_apply_while_playing", speaker_settings_apply_while_playing},
 		{"a_channel_of_unknown_position_is_silent", a_channel_of_unknown_position_is_silent},
 		{"more_than_two_channels_without_speakers_fail_to_open", more_than_two_channels_without_speakers_fail_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},

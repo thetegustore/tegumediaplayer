@@ -2,6 +2,7 @@
 
 #include "audio/audio_conversion.hpp"
 #include "audio/audio_frame.hpp"
+#include "audio/crossover.hpp"
 #include "audio/peak_limiter.hpp"
 #include "player/clock.hpp"
 #include "player/frame_queue.hpp"
@@ -39,10 +40,12 @@ struct audio_output_state {
 	int in_rate = 0;
 	double speed = 1;
 
-	// The mixes of the input's speakers into the device's and into stereo for visualizers, and what
-	// they were made for
+	// The mixes of the input's speakers into the device's and into stereo for visualizers, the
+	// subwoofer crossover on the device's speakers, and what they were made for
 	std::unique_ptr<channel_mix> mix;
 	std::unique_ptr<channel_mix> tap_mix;
+	std::unique_ptr<subwoofer_crossover> crossover;
+	speaker_layout in_speakers;
 	audio_output::format out;
 	audio_conversion conversion;
 

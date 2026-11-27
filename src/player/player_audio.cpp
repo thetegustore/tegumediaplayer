@@ -30,6 +30,8 @@ void mix_resampled(audio_output_state& a, int in_channels) {
 	a.buffer.resize(frames * size_t(a.out.channels));
 	a.tap_buffer.resize(frames * 2);
 	a.mix->apply(a.resampled.data(), frames, a.buffer.data());
+	if (a.crossover)
+		a.crossover->process(a.buffer.data(), frames);
 	a.tap_mix->apply(a.resampled.data(), frames, a.tap_buffer.data());
 	a.count = uint32_t(frames);
 	a.pos = 0;
@@ -127,12 +129,14 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 	a.pos = a.count = 0;
 	audio_conversion conversion = *m_audio_conversion.load();
 
-	// A device of other speakers, or other levels, takes new mixes. The samples resampled for the old
-	// device's rate start over.
+	// A device of other speakers, or other speaker settings, takes new mixes and crossover. The
+	// samples resampled for the old device's rate start over.
 	if (a.out != fmt || a.conversion != conversion) {
 		if (a.out.sample_rate != fmt.sample_rate || a.conversion.resampler != conversion.resampler || a.conversion.zero_crossings != conversion.zero_crossings)
 			a.resample.reset();
 		a.mix.reset();
+		a.tap_mix.reset();
+		a.crossover.reset();
 		a.out = fmt;
 		a.conversion = conversion;
 	}
@@ -146,12 +150,17 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			continue;
 		}
 
-		// The first frame after a seek starts the resampler over and looks up what to skip
+		// The first frame after a seek starts the resampler and stateful speaker filters over and
+		// looks up what to skip
 		if (q->serial != a.serial) {
 			a.serial = q->serial;
 			a.drop_until = s.drop_before;
 			a.next_pts = NAN;
 			a.resample.reset();
+			if (a.mix)
+				a.mix->reset();
+			if (a.crossover)
+				a.crossover->reset();
 			a.resampler_drained = false;
 		}
 
@@ -174,10 +183,19 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.resample = std::make_unique<resampler>(conversion.resampler, frame.channels, conversion.zero_crossings);
 			a.in_rate = frame.sample_rate;
 		}
-		if (!a.mix || a.mix->input_channels() != frame.channels) {
+		if (!a.mix || a.in_speakers != s.audio_speakers) {
 			speaker_layout stereo = usual_layout(2);
-			a.mix = std::make_unique<channel_mix>(s.audio_speakers, device_speakers(fmt), conversion.levels);
-			a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo, conversion.levels);
+			speaker_layout target = resolve_output_speakers(device_speakers(fmt), conversion.speaker_layout);
+			a.in_speakers = s.audio_speakers;
+			a.mix = std::make_unique<channel_mix>(s.audio_speakers, target, conversion.mix(), fmt.sample_rate);
+			mix_options tap_options;
+			tap_options.levels = conversion.levels;
+			tap_options.prevent_clipping = conversion.prevent_clipping;
+			a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo, tap_options);
+			if (conversion.subwoofer_crossover > 0)
+				a.crossover = std::make_unique<subwoofer_crossover>(target, fmt.sample_rate, conversion.subwoofer_crossover);
+			else
+				a.crossover.reset();
 		}
 		a.speed = m_speed;
 		a.resample->set_ratio(double(frame.sample_rate) * a.speed / fmt.sample_rate);

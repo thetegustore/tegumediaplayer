@@ -120,14 +120,17 @@ HWND option_rows::add_combo_box(const wchar_t* label, const std::vector<std::wst
 	return r.control;
 }
 
-HWND option_rows::add_number(const wchar_t* label, int_range range, const wchar_t* unit) {
+HWND option_rows::add_number(const wchar_t* label, int_range range, const wchar_t* unit, const wchar_t* help) {
 	row r;
 	r.label = child(L"STATIC", label, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
-	r.control = child(L"EDIT", nullptr, WS_TABSTOP | ES_NUMBER | ES_RIGHT | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE);
+	// ES_NUMBER allows digits only, so ranges that include negatives omit it
+	DWORD edit_style = WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL | (range.min >= 0 ? ES_NUMBER : 0);
+	r.control = child(L"EDIT", nullptr, edit_style, WS_EX_CLIENTEDGE);
 	r.arrows = child(UPDOWN_CLASSW, nullptr, UDS_SETBUDDYINT | UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_NOTHOUSANDS);
 	SendMessageW(r.arrows, UDM_SETBUDDY, reinterpret_cast<WPARAM>(r.control), 0);
 	SendMessageW(r.arrows, UDM_SETRANGE32, range.min, range.max);
 	r.after = child(L"STATIC", unit, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
+	add_help(r, help);
 	add_row(r);
 	return r.arrows;
 }
@@ -259,10 +262,23 @@ int option_rows::layout(const RECT& area, HFONT font) {
 			place(r.control, control_left, y, px(choice_width), px(choice_list_height));
 			help_left = control_left + px(choice_width) + help_gap;
 		}
-		if (r.help)
-			place(r.help, help_left, y, px(row_height), px(row_height));
-		if (r.after)
-			place(r.after, after_left + px(after_gap), y, area.right - after_left - px(after_gap), px(row_height));
+		if (r.after && r.help) {
+			RECT measured = {};
+			HDC dc = GetDC(r.after);
+			HGDIOBJ old = SelectObject(dc, font);
+			DrawTextW(dc, window_text(r.after).c_str(), -1, &measured, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+			SelectObject(dc, old);
+			ReleaseDC(r.after, dc);
+			int after_x = after_left + px(after_gap);
+			int after_w = std::max(0, int(measured.right));
+			place(r.after, after_x, y, after_w, px(row_height));
+			place(r.help, after_x + after_w + help_gap, y, px(row_height), px(row_height));
+		} else {
+			if (r.help)
+				place(r.help, help_left, y, px(row_height), px(row_height));
+			if (r.after)
+				place(r.after, after_left + px(after_gap), y, area.right - after_left - px(after_gap), px(row_height));
+		}
 		y += px(row_height) + px(row_gap);
 	}
 	return y;
