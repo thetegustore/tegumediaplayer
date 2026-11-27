@@ -120,9 +120,9 @@ bool plugin_pcm_source::start(const std::vector<std::string>& settings, const st
 	if (m_video)
 		m_video_thread = std::thread([this] { drain_video(); });
 
-	// A track other than the first starts where the plugin stands, and a seek to the start brings
-	// the stream back to the track
-	if (audio_track > 0 && opened.selects_audio_tracks && audio_track < media.audio_track_count) {
+	// A track other than the one the plugin opened starts where the plugin stands, and a seek to the
+	// start brings the stream back to the track
+	if (audio_track != media.audio_track && audio_track >= 0 && opened.selects_audio_tracks && audio_track < media.audio_track_count) {
 		track_payload track = {audio_track, ++m_serial};
 		m_process.send(plugin_command::select_audio_track, &track, sizeof(track));
 		seek_payload seek = {0.0, m_serial, 1};

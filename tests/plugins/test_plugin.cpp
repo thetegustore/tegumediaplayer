@@ -3,14 +3,29 @@
 //               and the settings. While repeat is on, it plays on from the end at its loop start, 0.48 s.
 //   gpu_bgra    the same, with the frames drawn on the GPU in 8-bit BGRA
 //   gpu_rgb10   the same, with the frames drawn on the GPU in 10-bit RGB
-//   songs       three sub-tracks of a tone without video, with red cover art, and a blue cover and an
+//   legacy_i420 the tone with a fixed test picture in I420, which the plugin names only with
+//               pixel_format
+//   bgra, x2bgr10, i420, yuv444p, yuv422p10, yuv420p11, yuv420p16, yuv420p10_msb, nv12, p010, p012,
+//   p016, gpu_nv12, gpu_p010, gpu_x2bgr10
+//               the tone with a fixed test picture in the format that video_format names
+//   frame_info  the I420 picture, with frame_info posts: from the start the content light level 1000
+//               nits and the chroma location top left, and from frame 25 on the mastering display
+//               peak 4000 nits and the chroma location center
+//   rotated     the tone with a quarter turn of rotation
+//   songs     three sub-tracks of a tone without video, with red cover art, and a blue cover and an
 //               artist of its own for the second sub-track
 //   chapters    the tone with two chapters, a named audio track, and a length it corrects once it
 //               reaches 1 s
+//   details     the tone with a video stream 0, an audio stream 1 and an audio stream 2 described by
+//               index, and fixed statistics posted as the audio plays
 //   fail_open   refuses the file with a reason
 //   crash_open  crashes while opening
 //   hang_open   stops responding while opening
 //   crash_play  crashes half a second into the audio
+//
+// Every seek reports the mode the plugin heard of, as the file's "Seek mode" info: "fast", "exact", or
+// "none" when no mode came. The plugin takes no seek mode while the environment variable
+// TEGU_TEST_NO_SEEK_MODE is set, as a plugin built before seek modes does not.
 
 #include <tegu/plugin.h>
 
@@ -30,8 +45,8 @@ constexpr int sample_rate = 48000;
 constexpr int channels = 2;
 constexpr uint32_t block_frames = 1024;
 constexpr double length = 2.0;
-constexpr int width = 64;
-constexpr int height = 36;
+constexpr uint32_t width = 64;
+constexpr uint32_t height = 36;
 constexpr double frame_rate = 25;
 constexpr double loop_start = 0.48; // on a frame's start
 constexpr int song_count = 3;
@@ -47,6 +62,153 @@ struct test_settings {
 	const char* sample_folder;
 };
 
+// The fixed test picture: four bands of these colors, each a quarter of the width
+struct band {
+	uint8_t red, green, blue;
+};
+constexpr band bands[4] = {{200, 50, 50}, {50, 200, 50}, {50, 50, 200}, {128, 128, 128}};
+
+struct format_mode {
+	const char* name;
+	tegu_video_format format;
+};
+
+namespace vf = tegu::video_formats;
+constexpr format_mode format_modes[] = {
+	{"bgra", vf::bgra},
+	{"x2bgr10", vf::x2bgr10},
+	{"i420", vf::i420},
+	{"yuv444p", vf::planar(8, 0, 0)},
+	{"yuv422p10", vf::planar(10, 1, 0)},
+	{"yuv420p11", vf::planar(11, 1, 1)},
+	{"yuv420p16", vf::planar(16, 1, 1)},
+	{"yuv420p10_msb", vf::planar(10, 1, 1, 6)},
+	{"nv12", vf::nv12},
+	{"p010", vf::p010},
+	{"p012", vf::p012},
+	{"p016", vf::p016},
+	{"gpu_nv12", vf::gpu_nv12},
+	{"gpu_p010", vf::gpu_p010},
+	{"gpu_x2bgr10", vf::gpu_x2bgr10},
+	{"frame_info", vf::i420},
+};
+
+const format_mode* find_format_mode(const std::string& mode) {
+	for (const format_mode& m : format_modes) {
+		if (mode == m.name)
+			return &m;
+	}
+	return nullptr;
+}
+
+// The test picture's planes in one buffer, as a frame of the format holds them
+struct picture {
+	std::vector<uint8_t> bytes;
+	const uint8_t* planes[3] = {};
+	uint32_t strides[3] = {};
+};
+
+// The code of a sample from R'G'B' in BT.709, in limited range, at the bit depth
+uint32_t yuv_code(const band& c, int plane, int depth) {
+	double r = c.red / 255.0, g = c.green / 255.0, b = c.blue / 255.0;
+	double y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	double unit = double(1 << (depth - 8));
+	switch (plane) {
+	case 0:
+		return uint32_t(std::lround((16 + 219 * y) * unit));
+	case 1:
+		return uint32_t(std::lround((128 + 224 * (b - y) / 1.8556) * unit));
+	default:
+		return uint32_t(std::lround((128 + 224 * (r - y) / 1.5748) * unit));
+	}
+}
+
+picture make_picture(const tegu_video_format& f) {
+	picture pic;
+	auto bytes = uint32_t(f.bit_depth + f.bit_shift > 8 ? 2 : 1);
+	uint32_t cw = width >> f.chroma_shift_x;
+	uint32_t ch = height >> f.chroma_shift_y;
+	auto sample = [&](uint8_t* at, uint32_t code) {
+		code <<= f.bit_shift;
+		at[0] = uint8_t(code);
+		if (bytes == 2)
+			at[1] = uint8_t(code >> 8);
+	};
+	auto band_at = [](uint32_t x) -> const band& { return bands[x / (width / 4)]; };
+
+	if (f.layout == TEGU_LAYOUT_BGRA || f.layout == TEGU_LAYOUT_X2BGR10) {
+		pic.strides[0] = width * 4;
+		pic.bytes.resize(size_t(pic.strides[0]) * height);
+		for (uint32_t y = 0; y < height; y++) {
+			for (uint32_t x = 0; x < width; x++) {
+				const band& c = band_at(x);
+				uint8_t* p = pic.bytes.data() + size_t(y) * pic.strides[0] + size_t(x) * 4;
+				if (f.layout == TEGU_LAYOUT_BGRA) {
+					p[0] = c.blue, p[1] = c.green, p[2] = c.red, p[3] = 255;
+				} else {
+					auto ten = [](uint8_t v) { return uint32_t(std::lround(v * 1023 / 255.0)); };
+					uint32_t value = ten(c.red) | ten(c.green) << 10 | ten(c.blue) << 20 | 3u << 30;
+					std::memcpy(p, &value, 4);
+				}
+			}
+		}
+		pic.planes[0] = pic.bytes.data();
+		return pic;
+	}
+
+	// Planar Y, U and V, or Y and interleaved U and V
+	bool planar = f.layout == TEGU_LAYOUT_PLANAR;
+	uint32_t strides[3] = {width * bytes, planar ? cw * bytes : cw * 2 * bytes, cw * bytes};
+	uint32_t rows[3] = {height, ch, ch};
+	uint32_t count = planar ? 3 : 2;
+	uint32_t offsets[3] = {};
+	size_t total = 0;
+	for (uint32_t p = 0; p < count; p++) {
+		offsets[p] = uint32_t(total);
+		pic.strides[p] = strides[p];
+		total += size_t(strides[p]) * rows[p];
+	}
+	pic.bytes.resize(total);
+	for (uint32_t y = 0; y < height; y++) {
+		for (uint32_t x = 0; x < width; x++)
+			sample(pic.bytes.data() + offsets[0] + size_t(y) * strides[0] + size_t(x) * bytes, yuv_code(band_at(x), 0, f.bit_depth));
+	}
+	for (uint32_t y = 0; y < ch; y++) {
+		for (uint32_t x = 0; x < cw; x++) {
+			const band& c = band_at(x << f.chroma_shift_x);
+			if (planar) {
+				sample(pic.bytes.data() + offsets[1] + size_t(y) * strides[1] + size_t(x) * bytes, yuv_code(c, 1, f.bit_depth));
+				sample(pic.bytes.data() + offsets[2] + size_t(y) * strides[2] + size_t(x) * bytes, yuv_code(c, 2, f.bit_depth));
+			} else {
+				uint8_t* uv = pic.bytes.data() + offsets[1] + size_t(y) * strides[1] + size_t(x) * 2 * bytes;
+				sample(uv, yuv_code(c, 1, f.bit_depth));
+				sample(uv + bytes, yuv_code(c, 2, f.bit_depth));
+			}
+		}
+	}
+	for (uint32_t p = 0; p < count; p++)
+		pic.planes[p] = pic.bytes.data() + offsets[p];
+	return pic;
+}
+
+// What frame_info says from this video frame on in the frame_info mode
+constexpr int info_change_frame = 25;
+
+void post_frame_info(const tegu::host& host, bool changed_phase) {
+	tegu_frame_info info = {};
+	if (!changed_phase) {
+		info.chroma_location = 3; // top left
+		info.has_content_light = 1;
+		info.max_cll = 1000;
+		info.max_fall = 400;
+	} else {
+		info.chroma_location = 2; // center
+		info.has_mastering = 1;
+		info.mastering = {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}, {0.3127, 0.3290}, 0.005, 4000};
+	}
+	host.frame_info(info);
+}
+
 struct test_file {
 	std::string mode;
 	const tegu::host* host = nullptr;
@@ -56,10 +218,15 @@ struct test_file {
 	bool length_corrected = false;
 	int track = 0;
 	bool repeat = false;
+	const char* seek_mode = "none"; // what the player last said
+	bool statistics_posted = false;
 	uint64_t audio_frame = 0; // the next frame of audio to make
 	int video_frame = 0;      // the next video frame to make
 	std::vector<float> samples;
 	std::vector<uint8_t> pixels;
+	bool has_picture = false; // frames show the fixed picture
+	picture fixed;
+	int posted_phase = -1; // of the frame_info mode, what the last frame_info post said
 };
 
 void crash() {
@@ -107,6 +274,11 @@ void describe(const tegu::host& host, const std::string& mode, const test_settin
 	host.info(tegu::msg::file_group, "Format", "Tegu test");
 	host.info(tegu::msg::tag_group, "Title", mode);
 	host.info(tegu::msg::file_group, "Settings", std::string(s.loud ? "loud" : "quiet") + ", shape " + std::to_string(s.shape) + ", " + s.label + ", " + s.sample_file + ", " + s.sample_folder);
+	if (mode == "details") {
+		host.info(tegu::msg::video_group, 0, "Codec", "Test video");
+		host.info(tegu::msg::audio_group, 1, "Codec", "Test audio");
+		host.info(tegu::msg::audio_group, 2, "Codec", "Test commentary");
+	}
 	if (mode == "chapters") {
 		host.chapter(0, "Opening");
 		host.chapter(1, "Second half");
@@ -134,7 +306,8 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 		host->error("the test file says no");
 		return nullptr;
 	}
-	bool gpu = mode == "gpu_bgra" || mode == "gpu_rgb10";
+	const format_mode* picture_mode = find_format_mode(mode);
+	bool gpu = mode == "gpu_bgra" || mode == "gpu_rgb10" || (picture_mode && picture_mode->format.gpu);
 	if (gpu && !host->d3d11_device()) {
 		host->error("the test file needs a graphics card");
 		return nullptr;
@@ -149,8 +322,18 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 	} else {
 		media->width = width;
 		media->height = height;
-		media->pixel_format = mode == "gpu_bgra" ? TEGU_PIXELS_GPU_BGRA : mode == "gpu_rgb10" ? TEGU_PIXELS_GPU_RGB10 : TEGU_PIXELS_BGRA;
 		media->frame_rate = frame_rate;
+		if (picture_mode) {
+			media->video_format = picture_mode->format;
+		} else if (mode == "legacy_i420") {
+			media->pixel_format = TEGU_PIXELS_I420;
+		} else {
+			media->pixel_format = mode == "gpu_bgra" ? TEGU_PIXELS_GPU_BGRA : mode == "gpu_rgb10" ? TEGU_PIXELS_GPU_RGB10 : TEGU_PIXELS_BGRA;
+		}
+		if (picture_mode || mode == "legacy_i420")
+			media->color = {1, 1, 1, 0}; // BT.709, limited range
+		if (mode == "rotated")
+			media->rotation = 1;
 	}
 	if (mode == "chapters")
 		media->duration = 1.0; // corrected to the real length once the audio passes it
@@ -163,6 +346,10 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 		file->device = static_cast<ID3D11Device*>(host->d3d11_device());
 	file->samples.resize(size_t(block_frames) * channels);
 	file->pixels.resize(size_t(width) * height * 4);
+	if (picture_mode || mode == "legacy_i420") {
+		file->has_picture = true;
+		file->fixed = make_picture(picture_mode ? picture_mode->format : vf::i420);
+	}
 	describe(*host, mode, *file->settings);
 	return file;
 }
@@ -176,6 +363,15 @@ int read_audio(void* handle, tegu_audio_block* block) {
 	uint64_t total = uint64_t(length * sample_rate);
 	if (file->mode == "crash_play" && file->audio_frame >= sample_rate / 2)
 		crash();
+	if (file->mode == "details" && !file->statistics_posted) {
+		file->statistics_posted = true;
+		tegu::playback_counts counts;
+		counts.bytes_read = 123456;
+		counts.video_skipped = 3;
+		counts.pixel_format = "test_format";
+		counts.gpu_decoding = true;
+		file->host->statistics(counts);
+	}
 	if (file->audio_frame >= total && file->repeat)
 		file->audio_frame = uint64_t(loop_start * sample_rate);
 	if (file->audio_frame >= total)
@@ -213,7 +409,26 @@ int read_video(void* handle, tegu_video_frame* frame) {
 	uint8_t blue = uint8_t(file->video_frame * 5);
 	uint8_t green = uint8_t(file->settings->green);
 	uint8_t red = uint8_t(64 + 10 * file->settings_changes);
-	if (file->device) {
+	if (file->has_picture) {
+		if (file->device) {
+			// Textures that can't be drawn into take the picture's bytes, planes one after the other
+			Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+			file->device->GetImmediateContext(&context);
+			context->UpdateSubresource(static_cast<ID3D11Texture2D*>(frame->texture), 0, nullptr, file->fixed.bytes.data(), file->fixed.strides[0], 0);
+		} else {
+			for (int p = 0; p < 3; p++) {
+				frame->planes[p] = file->fixed.planes[p];
+				frame->strides[p] = file->fixed.strides[p];
+			}
+		}
+		if (file->mode == "frame_info") {
+			int phase = file->video_frame >= info_change_frame ? 1 : 0;
+			if (phase != file->posted_phase) {
+				post_frame_info(*file->host, phase == 1);
+				file->posted_phase = phase;
+			}
+		}
+	} else if (file->device) {
 		Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
 		Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target;
 		file->device->GetImmediateContext(&context);
@@ -239,6 +454,7 @@ int read_video(void* handle, tegu_video_frame* frame) {
 
 int seek(void* handle, double seconds) {
 	auto* file = static_cast<test_file*>(handle);
+	file->host->info(tegu::msg::file_group, "Seek mode", file->seek_mode);
 	// Video lands on the frame at or before the time, and audio on a block boundary before it
 	file->video_frame = std::max(0, int(seconds * frame_rate));
 	file->audio_frame = uint64_t(std::max(0.0, seconds) * sample_rate) / block_frames * block_frames;
@@ -259,8 +475,13 @@ void settings_changed(void* handle) {
 	static_cast<test_file*>(handle)->settings_changes++;
 }
 
+void set_seek_mode(void* handle, int fast) {
+	static_cast<test_file*>(handle)->seek_mode = fast ? "fast" : "exact";
+}
+
 const tegu_plugin* get_plugin() {
-	static const tegu_plugin plugin = {open, close, read_audio, read_video, seek, select_audio_track, set_repeat, settings_changed};
+	static const tegu_plugin plugin = {open, close, read_audio, read_video, seek, select_audio_track, set_repeat, settings_changed,
+		GetEnvironmentVariableA("TEGU_TEST_NO_SEEK_MODE", nullptr, 0) ? nullptr : set_seek_mode};
 	return &plugin;
 }
 

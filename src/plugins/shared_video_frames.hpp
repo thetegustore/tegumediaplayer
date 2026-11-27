@@ -10,20 +10,22 @@
 
 namespace tegu {
 
-// The frames a plugin process draws into shared textures, as GPU frames on the player's device. Each
-// frame is a copy, so the plugin process can draw the next frame into the texture at once.
+// The shared textures a plugin process draws its frames into, as frames the renderer reads from the
+// textures themselves. A frame of AV_PIX_FMT_D3D11 without a hardware frames context points at its
+// texture in data[0] and keeps the texture locked until the last reference to the frame ends, so the
+// plugin process draws the next frame into another texture meanwhile.
 class shared_video_frames {
 public:
 	// Opens the plugin process's textures for a file on the device. Returns null when they can't be
-	// opened or the device can't hold frames in their format.
-	static std::unique_ptr<shared_video_frames> open(ID3D11Device* device, DWORD process_id, uint32_t file_number, uint32_t texture_count, int width, int height, uint32_t pixel_format);
+	// opened.
+	static std::unique_ptr<shared_video_frames> open(ID3D11Device* device, DWORD process_id, uint32_t file_number, uint32_t texture_count);
 
 	shared_video_frames(const shared_video_frames&) = delete;
 	shared_video_frames& operator=(const shared_video_frames&) = delete;
 
-	// Copies the frame in the texture into a new frame. Returns false when the texture can't be had,
-	// such as when the plugin process ended while it drew into it.
-	bool copy(uint32_t texture, AVFrame* frame);
+	// Locks the texture and makes the frame show its first width by height texels. Returns false when
+	// the texture can't be had, such as when the plugin process ended while it drew into it.
+	bool take(uint32_t texture, int width, int height, AVFrame* frame);
 
 	// The format of the frames' pixels on the GPU
 	AVPixelFormat pixel_format() const;
@@ -31,8 +33,7 @@ public:
 private:
 	shared_video_frames() = default;
 
-	std::vector<std::unique_ptr<shared_texture>> m_textures;
-	av::buffer_ref_ptr m_frames; // an AVHWFramesContext on the device
+	std::vector<std::shared_ptr<shared_texture>> m_textures;
 };
 
 }

@@ -3,6 +3,7 @@
 #include "player/audio_frame_merger.hpp"
 #include "player/folder_cover.hpp"
 #include "player/video_seek_skip.hpp"
+#include "plugins/frame_conversion.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "ui_strings.hpp"
 #include "util/utf8.hpp"
@@ -13,6 +14,41 @@
 #include <format>
 
 namespace tegu {
+
+// The frames the player holds at once at most, which the plugin's textures have to cover: those in
+// the queue, the one the thread that fills the queue has, one held back during an exact seek and the
+// one the renderer shows
+static_assert(player_held_frames >= video_queue_frames + 3);
+
+namespace {
+
+// Puts on the frame what the plugin's frame_info messages said
+void apply_frame_info(const frame_info_slot& info, AVFrame* frame) {
+	frame->chroma_location = AVChromaLocation(info.chroma_location);
+	if (info.has_mastering) {
+		if (AVMasteringDisplayMetadata* m = av_mastering_display_metadata_create_side_data(frame)) {
+			constexpr int64_t precision = 1000000;
+			for (int i = 0; i < 3; i++) {
+				m->display_primaries[i][0] = av_d2q(info.mastering[i * 2], precision);
+				m->display_primaries[i][1] = av_d2q(info.mastering[i * 2 + 1], precision);
+			}
+			m->white_point[0] = av_d2q(info.mastering[6], precision);
+			m->white_point[1] = av_d2q(info.mastering[7], precision);
+			m->min_luminance = av_d2q(info.mastering[8], precision);
+			m->max_luminance = av_d2q(info.mastering[9], precision);
+			m->has_primaries = 1;
+			m->has_luminance = 1;
+		}
+	}
+	if (info.has_content_light) {
+		if (AVContentLightMetadata* light = av_content_light_metadata_create_side_data(frame)) {
+			light->MaxCLL = info.max_cll;
+			light->MaxFALL = info.max_fall;
+		}
+	}
+}
+
+}
 
 plugin_source::plugin_source(session& s, source_host& host, plugin_process& process, std::string plugin_name)
 	: m_session(s), m_host(host), m_process(process), m_name(std::move(plugin_name)) {
@@ -35,8 +71,15 @@ void plugin_source::run() {
 	// Cover art is decoded with the Windows Imaging Component, a COM API
 	HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	if (open_file()) {
-		if (s.start_position > 0)
-			seek(s.start_position);
+		// The audio track in the user's language, when the plugin opened another. Its audio from the
+		// start was passed over while the other track played, so a seek reads it again.
+		int preferred = m_messages.preferred_audio_track(s.audio_languages);
+		if (preferred >= 0 && preferred != m_audio_track && preferred < s.audio_track_count && m_selects_audio_tracks) {
+			select_audio_track(preferred);
+			seek(s.start_position, seek_mode::exact);
+		} else if (s.start_position > 0) {
+			seek(s.start_position, seek_mode::exact);
+		}
 		start_receivers();
 
 		while (!s.abort) {
@@ -75,10 +118,11 @@ void plugin_source::run() {
 			}
 			if (s.seek_pending) {
 				double target = s.seek_target;
+				seek_mode mode = s.seek_kind;
 				s.seek_pending = false;
 				s.seek_running = true;
 				lock.unlock();
-				seek(target);
+				seek(target, mode);
 				lock.lock();
 				s.seek_running = false;
 				continue;
@@ -100,6 +144,7 @@ bool plugin_source::open_file() {
 	m_audio.reset();
 	m_video.reset();
 	m_gpu_frames.reset();
+	m_conversion.reset();
 	m_device = m_host.wait_for_device(s);
 	if (s.abort)
 		return false;
@@ -152,9 +197,15 @@ bool plugin_source::open_file() {
 		return false;
 	}
 	if (media.width > 0 && opened.video_textures > 0) {
-		m_gpu_frames = shared_video_frames::open(m_device.Get(), id, opened.file_number, opened.video_textures, media.width, media.height, media.pixel_format);
+		m_gpu_frames = shared_video_frames::open(m_device.Get(), id, opened.file_number, opened.video_textures);
 		if (!m_gpu_frames) {
 			fail(std::wstring(ui_string(str::plugin_source::video_textures)));
+			return false;
+		}
+	} else if (media.width > 0) {
+		m_conversion = plan_frame_conversion(media.format);
+		if (!m_conversion) {
+			fail(std::wstring(ui_string(str::plugin_source::video_format)));
 			return false;
 		}
 	}
@@ -168,6 +219,7 @@ void plugin_source::publish(const opened_payload& opened) {
 	m_media = media;
 	m_plays_repeat = opened.plays_repeat != 0;
 	m_selects_audio_tracks = opened.selects_audio_tracks != 0;
+	m_handles_seek_mode = opened.handles_seek_mode != 0;
 	m_repeat_sent = false; // a file opens with repeat off
 
 	// A file opened again for a new device stays as the player first learned it
@@ -179,11 +231,15 @@ void plugin_source::publish(const opened_payload& opened) {
 	describe_file();
 	s.sub_track_count = std::max(media.sub_track_count, 0);
 	s.start_time = 0;
-	s.audio_stream = has_audio ? 0 : -1;
-	s.video_stream = has_video ? (has_audio ? 1 : 0) : -1;
 	s.audio_track_count = has_audio ? std::max(media.audio_track_count, 1) : 0;
+	m_audio_track = std::clamp(media.audio_track, 0, std::max(s.audio_track_count - 1, 0));
+	s.audio_track = m_audio_track;
+	s.audio_stream = has_audio ? m_messages.audio_stream(m_audio_track) : -1;
+	s.video_stream = has_video ? m_messages.video_stream() : -1;
+	show_audio_track();
 	s.has_audio = has_audio;
 	s.has_video = has_video;
+	s.rotation = media.rotation;
 	s.opened = true;
 	if (has_audio)
 		m_host.audio_started(s);
@@ -209,13 +265,31 @@ void plugin_source::take_messages() {
 		describe_file();
 		m_host.notify();
 	}
+	take_statistics();
 }
 
-void plugin_source::seek(double target) {
+void plugin_source::take_statistics() {
+	session_statistics& stats = m_session.stats;
+	const plugin_statistics& posted = m_messages.statistics();
+	if (posted.bytes_read)
+		stats.bytes_read = *posted.bytes_read;
+	if (posted.video_skipped)
+		stats.video_skipped_by_source = *posted.video_skipped;
+	if (posted.pixel_format)
+		stats.set_video_format_name(*posted.pixel_format);
+
+	// Without the plugin's word, frames on the GPU count as decoded there
+	stats.gpu_decoding = posted.gpu_decoding.value_or(m_gpu_frames != nullptr);
+}
+
+void plugin_source::seek(double target, seek_mode mode) {
 	session& s = m_session;
-	s.drop_before = target;
+
+	// A plugin that doesn't take the mode lands as it does, and the frames before the target are skipped
+	bool fast = mode == seek_mode::fast && m_handles_seek_mode;
+	s.drop_before = fast ? target - fast_seek_window : target;
 	s.last_seek_target = target;
-	seek_payload payload = {target, ++s.audio_serial, ++s.video_serial};
+	seek_payload payload = {target, ++s.audio_serial, ++s.video_serial, fast ? 1 : 0};
 	m_process.send(plugin_command::seek, &payload, sizeof(payload));
 	if (m_audio)
 		m_host.flush_audio_output();
@@ -229,23 +303,33 @@ void plugin_source::switch_audio_track() {
 	if (s.audio_track_count < 2 || !m_selects_audio_tracks)
 		return;
 
+	// The new track starts where the plugin stands, and a seek brings both streams back together
 	double at = position();
-	m_audio_track = (m_audio_track + 1) % s.audio_track_count;
-	s.audio_track = m_audio_track;
-	track_payload payload = {m_audio_track, ++s.audio_serial};
+	select_audio_track((m_audio_track + 1) % s.audio_track_count);
+	if (!std::isnan(at))
+		seek(at, seek_mode::exact);
+	m_host.notify();
+}
+
+void plugin_source::select_audio_track(int track) {
+	session& s = m_session;
+	m_audio_track = track;
+	s.audio_track = track;
+	s.audio_stream = m_messages.audio_stream(track);
+	track_payload payload = {track, ++s.audio_serial};
 	m_process.send(plugin_command::select_audio_track, &payload, sizeof(payload));
+	show_audio_track();
+}
+
+void plugin_source::show_audio_track() {
+	session& s = m_session;
+	if (s.audio_track_count < 2)
+		return;
 
 	// "[audio 2/3 Commentary eng]" with the name and language the plugin gave the track
-	{
-		std::wstring name = m_messages.audio_track_name(m_audio_track);
-		std::lock_guard lock(s.info_mutex);
-		s.audio_label = L" " + (name.empty() ? format_ui_string(str::audio_track::label, m_audio_track + 1, s.audio_track_count) : format_ui_string(str::audio_track::named_label, m_audio_track + 1, s.audio_track_count, name));
-	}
-
-	// The new track starts where the plugin stands, and a seek brings both streams back together
-	if (!std::isnan(at))
-		seek(at);
-	m_host.notify();
+	std::wstring name = m_messages.audio_track_name(m_audio_track);
+	std::lock_guard lock(s.info_mutex);
+	s.audio_label = L" " + (name.empty() ? format_ui_string(str::audio_track::label, m_audio_track + 1, s.audio_track_count) : format_ui_string(str::audio_track::named_label, m_audio_track + 1, s.audio_track_count, name));
 }
 
 void plugin_source::change_device() {
@@ -265,11 +349,11 @@ void plugin_source::change_device() {
 		end_streams();
 		return;
 	}
-	if (m_audio_track > 0) {
+	if (m_audio_track != m_messages.media().audio_track) {
 		track_payload payload = {m_audio_track, ++s.audio_serial};
 		m_process.send(plugin_command::select_audio_track, &payload, sizeof(payload));
 	}
-	seek(std::isnan(at) ? 0 : at);
+	seek(std::isnan(at) ? 0 : at, seek_mode::exact);
 	start_receivers();
 }
 
@@ -399,8 +483,9 @@ void plugin_source::receive_audio() {
 
 void plugin_source::receive_video() {
 	session& s = m_session;
-	bool rgb = m_media.pixel_format != TEGU_PIXELS_I420;
-	video_layout layout = layout_video(m_media.width, m_media.height, m_media.pixel_format);
+	const video_format& format = m_media.format;
+	bool rgb = !format.has_chroma();
+	video_layout layout = layout_video(m_media.width, m_media.height, format);
 	av::frame_ptr frame(av_frame_alloc());
 	video_seek_skip seek_skip;
 	int serial = -1;
@@ -434,21 +519,20 @@ void plugin_source::receive_video() {
 			continue;
 		}
 
+		// A frame on the GPU refers to its texture, which stays locked until the frame goes. A frame in
+		// memory is a copy.
 		bool copied = false;
 		if (m_gpu_frames) {
-			copied = m_gpu_frames->copy(slot->texture, frame.get());
+			copied = m_gpu_frames->take(slot->texture, m_media.width, m_media.height, frame.get());
 		} else {
-			frame->format = rgb ? AV_PIX_FMT_BGRA : AV_PIX_FMT_YUV420P;
+			frame->format = m_conversion->format;
 			frame->width = m_media.width;
 			frame->height = m_media.height;
 			copied = av_frame_get_buffer(frame.get(), 0) >= 0;
-			const auto* pixels = reinterpret_cast<const uint8_t*>(slot + 1);
-			for (uint32_t p = 0; copied && p < layout.plane_count; p++) {
-				size_t row = std::min<size_t>(size_t(frame->linesize[p]), layout.strides[p]);
-				for (uint32_t y = 0; y < layout.rows[p]; y++)
-					std::memcpy(frame->data[p] + size_t(y) * frame->linesize[p], pixels + layout.offsets[p] + size_t(y) * layout.strides[p], row);
-			}
+			if (copied)
+				copy_frame_pixels(format, *m_conversion, layout, reinterpret_cast<const uint8_t*>(slot + 1), frame.get());
 		}
+		apply_frame_info(slot->info, frame.get());
 		frame->color_primaries = AVColorPrimaries(m_media.color_primaries);
 		frame->color_trc = AVColorTransferCharacteristic(m_media.color_transfer);
 		frame->colorspace = rgb ? AVCOL_SPC_RGB : AVColorSpace(m_media.color_matrix);
@@ -462,7 +546,6 @@ void plugin_source::receive_video() {
 		}
 
 		s.stats.video_decoded++;
-		s.stats.gpu_decoding = m_gpu_frames != nullptr;
 		s.stats.video_format = m_gpu_frames ? m_gpu_frames->pixel_format() : frame->format;
 		if (seek_skip.skip(frame.get(), pts, duration))
 			continue;

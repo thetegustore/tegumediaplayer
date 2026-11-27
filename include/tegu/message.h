@@ -296,6 +296,9 @@ enum type : uint32_t {
 	duration = 16,           // plugin: the length of the media, now known or changed
 	repeat = 17,             // player: repeat on or off
 	select_audio_track = 18, // player: the audio track to play
+	seek_mode = 19,          // player, before it calls seek: how the seek lands
+	statistics = 20,         // plugin, while it plays: counts of how playback goes
+	frame_info = 21,         // plugin, during read_video: what the frames from this one on carry
 };
 
 namespace hello_field {
@@ -342,6 +345,7 @@ enum : uint16_t {
 	extension = 2, // text, once for each extension, without the dot
 	priority = 3,  // integer, which orders the plugins that claim the same file
 	pattern = 4,   // record of pattern_field, once for each pattern
+	fallback = 5,  // boolean, the plugin tries any file, beside the ones it claims
 };
 }
 
@@ -425,13 +429,63 @@ enum : uint16_t {
 	audio_track_count = 5, // integer
 	width = 6,             // integer, missing for a file without video
 	height = 7,            // integer
-	pixel_format = 8,      // integer, a tegu_pixel_format
+	pixel_format = 8,      // integer, a tegu_pixel_format, which a plugin whose format has one sends beside video_format
 	color_primaries = 9,   // integer, ITU-T H.273 code points
 	color_transfer = 10,
 	color_matrix = 11,
 	full_range = 12,       // boolean, for YUV
 	frame_rate = 13,       // number
 	sub_track_count = 14,  // integer
+	rotation = 15,         // integer, clockwise quarter turns that show the video upright
+	video_format = 16,     // record of video_format_field, in place of pixel_format for players that know it
+	audio_track = 17,      // integer, the audio track that plays from the open, from 0, which is the one when missing
+	video_stream = 18,     // integer, the index of the stream that plays as the video, among the streams info messages name
+};
+}
+
+// The format of the video, which describes it more fully than pixel_format does. A player that
+// reads it uses it in place of pixel_format.
+namespace video_format_field {
+enum : uint16_t {
+	layout = 1,         // integer, a tegu_video_layout
+	gpu = 2,            // boolean, the frames are textures on the GPU
+	bit_depth = 3,      // integer, 8 to 16, 8 when missing
+	bit_shift = 4,      // integer, 0 when missing
+	chroma_shift_x = 5, // integer, 0 when missing
+	chroma_shift_y = 6, // integer, 0 when missing
+};
+}
+
+// What the frames from the one that read_video returns on carry, which the plugin posts during
+// read_video when a value changes. Each message holds every value, so one it leaves out is back to
+// its default: unspecified, or none.
+namespace frame_info_field {
+enum : uint16_t {
+	chroma_location = 1, // integer, 0 for unspecified, else H.273's chroma_sample_loc_type plus 1: 1 left, 2 center, 3 top left, 4 top, 5 bottom left, 6 bottom
+	mastering = 2,       // record of mastering_field, the mastering display of the content
+	content_light = 3,   // record of content_light_field
+};
+}
+
+namespace mastering_field {
+enum : uint16_t {
+	red_x = 1,         // number, CIE 1931 chromaticity of the display's primaries and white point
+	red_y = 2,
+	green_x = 3,
+	green_y = 4,
+	blue_x = 5,
+	blue_y = 6,
+	white_x = 7,
+	white_y = 8,
+	min_luminance = 9, // number, nits
+	max_luminance = 10,
+};
+}
+
+namespace content_light_field {
+enum : uint16_t {
+	max_cll = 1,  // integer, nits of the brightest pixel in the content
+	max_fall = 2, // integer, nits of the brightest frame's average
 };
 }
 
@@ -454,6 +508,8 @@ enum : uint16_t {
 	group = 1, // integer, an info_group
 	name = 2,  // text
 	value = 3, // text
+	stream = 4, // integer, the index in the file of the stream the value is about, missing for the file as a whole
+	kind = 5,   // text, what the media information window calls the stream's kind, such as "Subtitles", for a stream that is neither audio nor video
 };
 }
 
@@ -476,6 +532,7 @@ enum : uint16_t {
 	index = 1,    // integer, from 0
 	name = 2,     // text
 	language = 3, // text, such as "jpn"
+	stream = 4,   // integer, the index of the track's stream among the streams info messages name
 };
 }
 
@@ -503,6 +560,23 @@ enum : uint16_t {
 namespace select_audio_track_field {
 enum : uint16_t {
 	index = 1, // integer, from 0
+};
+}
+
+namespace seek_mode_field {
+enum : uint16_t {
+	fast = 1, // boolean, true to land on a keyframe or the nearest cheap point, false or missing to decode up to the target
+};
+}
+
+// What only the plugin knows of how playback goes. The player counts the frames it gets itself. Each
+// field is optional, and a count is the total since the file opened.
+namespace statistics_field {
+enum : uint16_t {
+	bytes_read = 1,    // integer
+	video_skipped = 2, // integer, frames the plugin decoded and dropped without giving them to the player
+	pixel_format = 3,  // text, the name of the decoded video's pixel format
+	gpu_decoding = 4,  // boolean, the graphics card decodes the video
 };
 }
 

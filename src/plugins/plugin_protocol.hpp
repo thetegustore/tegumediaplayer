@@ -1,5 +1,7 @@
 #pragma once
 
+#include "plugins/video_format.hpp"
+
 #include <tegu/abi.h>
 
 #include <cstdint>
@@ -65,6 +67,7 @@ struct seek_payload {
 	double seconds;
 	int32_t audio_serial; // for the slots after the seek
 	int32_t video_serial;
+	int32_t fast;         // 1 for a fast seek, which only a plugin that handles msg::seek_mode is told
 };
 
 struct track_payload {
@@ -83,6 +86,7 @@ struct opened_payload {
 	uint32_t video_slots;
 	uint32_t video_slot_size;
 	uint32_t video_textures; // for frames on the GPU, 0 for frames in memory
+	uint32_t handles_seek_mode; // 1 when the plugin lands a fast seek and an exact seek differently
 };
 
 // The size of the pictures a visualizer draws, in pixels
@@ -102,6 +106,7 @@ struct visualize_payload {
 struct visualizing_payload {
 	uint32_t ring_number;
 	uint32_t slots;
+	uint32_t textures; // for each size
 };
 
 struct visual_slot {
@@ -139,6 +144,18 @@ struct audio_slot {
 	double padding;
 };
 
+// What the plugin's frame_info messages say, as the frame of a slot carries it. Each slot holds the
+// values in force for its frame, so a slot dropped after a seek loses nothing.
+struct frame_info_slot {
+	int32_t chroma_location; // as message.h says, 0 for unspecified
+	uint32_t has_mastering;
+	uint32_t has_content_light;
+	uint32_t max_cll;
+	uint32_t max_fall;
+	uint32_t padding;
+	double mastering[10]; // red, green, blue and white as x and y, then the minimum and maximum luminance
+};
+
 // A slot of the video ring holds this, then for frames in memory the planes as video_layout() places
 // them
 struct video_slot {
@@ -149,7 +166,7 @@ struct video_slot {
 	double time;
 	double duration;
 	loop_marker loop;
-	double padding2;
+	frame_info_slot info;
 };
 
 // The samples and pixels after a slot's header stay on a 16-byte boundary
@@ -163,15 +180,22 @@ struct video_layout {
 	uint32_t plane_count = 0;
 	uint32_t size = 0; // of the planes together
 };
-video_layout layout_video(int width, int height, uint32_t pixel_format);
+video_layout layout_video(int width, int height, const video_format& format);
 
 // How long either side waits for a shared texture, which the other side holds only while it draws a
-// frame into it or copies one out
+// frame into it
 inline constexpr DWORD texture_wait_ms = 1000;
 
-// The texture format of a tegu_pixel_format for frames on the GPU, or DXGI_FORMAT_UNKNOWN for one in
-// memory
-DXGI_FORMAT gpu_texture_format(uint32_t pixel_format);
+// The slots of a file's video ring, and the textures for frames on the GPU. A texture goes with its
+// frame until the player is done with it: the plugin may have a frame in each slot, and the player
+// holds the frames that wait in its queue, one in the thread that fills the queue, one held back
+// during an exact seek and the one the renderer shows.
+inline constexpr uint32_t video_ring_slots = 4;
+inline constexpr uint32_t player_held_frames = 6;
+inline constexpr uint32_t video_textures = video_ring_slots + player_held_frames;
+
+// The texture format of a format on the GPU, or DXGI_FORMAT_UNKNOWN for one in memory
+DXGI_FORMAT gpu_texture_format(const video_format& format);
 
 // The name of a ring or a shared texture, unique to the plugin process and the file it opened
 std::wstring shared_name(DWORD process_id, uint32_t file_number, const std::wstring& object);

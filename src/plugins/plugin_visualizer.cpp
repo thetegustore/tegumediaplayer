@@ -98,15 +98,14 @@ bool plugin_visualizer::take_picture(AVFrame* frame) {
 
 	// Each size has textures of its own
 	if (!m_frames || m_frames_number != slot.texture_number || m_frames_size.width != slot.size.width || m_frames_size.height != slot.size.height) {
-		m_frames = shared_video_frames::open(m_reading->device.Get(), m_reading->process_id, slot.texture_number, m_reading->textures, int(slot.size.width), int(slot.size.height),
-			TEGU_PIXELS_GPU_BGRA);
+		m_frames = shared_video_frames::open(m_reading->device.Get(), m_reading->process_id, slot.texture_number, m_reading->textures);
 		m_frames_number = slot.texture_number;
 		m_frames_size = slot.size;
 	}
-	bool copied = m_frames && m_frames->copy(slot.texture, frame);
+	bool taken = m_frames && m_frames->take(slot.texture, int(slot.size.width), int(slot.size.height), frame);
 	slots.release();
 	m_signaled--;
-	if (!copied)
+	if (!taken)
 		return false;
 	frame->color_primaries = AVCOL_PRI_BT709;
 	frame->color_trc = AVCOL_TRC_IEC61966_2_1;
@@ -219,7 +218,7 @@ void plugin_visualizer::open_visualizer(const wanted& want) {
 
 	auto opened = std::make_shared<ring>();
 	opened->process_id = m_process.process_id();
-	opened->textures = visualizing.slots;
+	opened->textures = visualizing.textures;
 	opened->device = want.device;
 	opened->slots = shared_ring::open(shared_name(opened->process_id, visualizing.ring_number, L"visual"), visualizing.slots, sizeof(visual_slot));
 	if (!opened->slots) {

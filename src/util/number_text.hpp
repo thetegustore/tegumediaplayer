@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/number_format.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -7,13 +9,7 @@
 
 namespace tegu {
 
-// Numbers as text for people to read, with digits grouped as the user's locale groups them.
-
-// A count, such as "1,234,567"
-std::wstring count_text(int64_t count);
-
-// A number with up to the given count of decimals, without trailing zeros, such as "23.976" or "25"
-std::wstring decimal_text(double value, int decimals);
+// Sizes, bitrates and numbers the user edits, as text for people to read in the player's words
 
 // A size in bytes with a binary unit, then the exact count, such as "1.5 MB (1,572,864 bytes)"
 std::wstring size_text(int64_t bytes);

@@ -4,6 +4,7 @@
 #include "support/check.hpp"
 #include "support/run.hpp"
 
+#include <tegu/abi.h>
 #include <tegu/message.h>
 
 #include <string_view>
@@ -135,6 +136,51 @@ void reads_only_its_own_fields() {
 	CHECK(m && m->type == 1 && m->fields.bytes().size() == first.bytes().size() - message_header_size);
 }
 
+// A media message with the video_format record and the rotation, read by code that knows only the
+// fields before them, gives what it gave without them
+void a_media_message_with_new_fields_reads_with_the_old_ones() {
+	namespace f = msg::media_field;
+	message_writer w(msg::media);
+	w.add_number(f::duration, 2.5);
+	w.add_int(f::width, 64);
+	w.add_int(f::height, 36);
+	w.add_int(f::pixel_format, TEGU_PIXELS_I420);
+	w.begin_record(f::video_format);
+	w.add_int(msg::video_format_field::layout, TEGU_LAYOUT_PLANAR);
+	w.add_int(msg::video_format_field::chroma_shift_x, 1);
+	w.add_int(msg::video_format_field::chroma_shift_y, 1);
+	w.end_record();
+	w.add_int(f::rotation, 1);
+	w.add_number(f::frame_rate, 25);
+	w.add_int(f::sub_track_count, 3);
+
+	std::optional<message_reader> m = message_reader::parse(w.bytes());
+	CHECK(m && m->type == msg::media);
+	if (!m)
+		return;
+	const record_reader& old = m->fields;
+	CHECK(old.get_number(f::duration) == 2.5);
+	CHECK(old.get_int(f::width) == 64 && old.get_int(f::height) == 36);
+	CHECK(old.get_int(f::pixel_format) == TEGU_PIXELS_I420);
+	CHECK(old.get_number(f::frame_rate) == 25);
+	CHECK(old.get_int(f::sub_track_count) == 3);
+	CHECK(!old.get_int(f::channels));
+}
+
+// The records of a frame_info message read back, and a value it leaves out is missing
+void frame_info_records_read_back() {
+	message_writer w(msg::frame_info);
+	w.add_int(msg::frame_info_field::chroma_location, 3);
+	w.begin_record(msg::frame_info_field::content_light);
+	w.add_int(msg::content_light_field::max_cll, 1000);
+	w.end_record();
+	std::optional<message_reader> m = message_reader::parse(w.bytes());
+	CHECK(m && m->type == msg::frame_info);
+	std::optional<record_reader> light = m ? m->fields.get_record(msg::frame_info_field::content_light) : std::nullopt;
+	CHECK(light && light->get_int(msg::content_light_field::max_cll) == 1000);
+	CHECK(light && !light->get_int(msg::content_light_field::max_fall));
+}
+
 // The writer works at compile time, as the info section's messages need
 constexpr size_t compile_time_size() {
 	message_writer w(1);
@@ -157,6 +203,8 @@ int main() {
 		{"repeated_fields_are_all_visited", repeated_fields_are_all_visited},
 		{"rejects_damaged_bytes", rejects_damaged_bytes},
 		{"reads_only_its_own_fields", reads_only_its_own_fields},
+		{"a_media_message_with_new_fields_reads_with_the_old_ones", a_media_message_with_new_fields_reads_with_the_old_ones},
+		{"frame_info_records_read_back", frame_info_records_read_back},
 	};
 	return test::run_tests(tests);
 }

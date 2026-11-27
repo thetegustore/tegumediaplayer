@@ -127,6 +127,9 @@ bool renderer::lost() const {
 
 void renderer::clear() {
 	m_source.lay = layout::none;
+	av_frame_unref(m_shared_frame.get());
+	m_shared_views[0].Reset();
+	m_shared_views[1].Reset();
 	m_image = {};
 	apply_output();
 }

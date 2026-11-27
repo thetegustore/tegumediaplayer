@@ -251,6 +251,7 @@ add_library(tegu_core STATIC
 	src/player/player_present.cpp
 	src/plugins/audio_tap.cpp
 	src/plugins/file_handlers.cpp
+	src/plugins/frame_conversion.cpp
 	src/plugins/plugin_catalog.cpp
 	src/plugins/plugin_media_info.cpp
 	src/plugins/plugin_host.cpp
@@ -262,9 +263,11 @@ add_library(tegu_core STATIC
 	src/plugins/shared_ring.cpp
 	src/plugins/shared_texture.cpp
 	src/plugins/shared_video_frames.cpp
+	src/plugins/video_format.cpp
 	src/util/file_bytes.cpp
 	src/util/file_uri.cpp
 	src/util/line_ends.cpp
+	src/util/number_format.cpp
 	src/util/number_text.cpp
 	src/util/picture_bytes.cpp
 	src/util/png_file.cpp
@@ -458,15 +461,32 @@ if(TEGU_SANITIZE)
 	get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
 	find_file(TEGU_ASAN_RUNTIME clang_rt.asan_dynamic-x86_64.dll HINTS "${compiler_dir}" NO_DEFAULT_PATH REQUIRED)
 endif()
+# One copy for each folder that holds programs, which the programs there depend on. A copy after each
+# program's link would race with the other programs in the folder, which link at the same time.
 function(tegu_copy_runtime_dlls target)
-	add_custom_command(TARGET ${target} POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ffmpeg_dll_paths} "$<TARGET_FILE_DIR:${target}>"
-		VERBATIM)
-	if(TEGU_SANITIZE)
-		add_custom_command(TARGET ${target} POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TEGU_ASAN_RUNTIME}" "$<TARGET_FILE_DIR:${target}>"
-			VERBATIM)
+	get_target_property(dir ${target} RUNTIME_OUTPUT_DIRECTORY)
+	if(NOT dir)
+		get_target_property(dir ${target} BINARY_DIR)
 	endif()
+	string(MD5 dir_hash "${dir}")
+	set(copy_target "runtime_dlls_${dir_hash}")
+	if(NOT TARGET ${copy_target})
+		set(dlls ${ffmpeg_dll_paths})
+		if(TEGU_SANITIZE)
+			list(APPEND dlls "${TEGU_ASAN_RUNTIME}")
+		endif()
+		set(copies "")
+		foreach(dll IN LISTS dlls)
+			get_filename_component(name "${dll}" NAME)
+			list(APPEND copies "${dir}/${name}")
+		endforeach()
+		add_custom_command(OUTPUT ${copies}
+			COMMAND ${CMAKE_COMMAND} -E copy ${dlls} "${dir}"
+			DEPENDS ${dlls}
+			VERBATIM)
+		add_custom_target(${copy_target} DEPENDS ${copies})
+	endif()
+	add_dependencies(${target} ${copy_target})
 endfunction()
 foreach(target IN LISTS programs)
 	tegu_copy_runtime_dlls(${target})

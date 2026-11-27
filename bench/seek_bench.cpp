@@ -5,6 +5,8 @@
 // passes the target. The file must be longer than a few seconds.
 //
 //   tegu_seek_bench <file>                              timings
+//   tegu_seek_bench <file> --plugin <folder>            timings with the FFmpeg plugin in the folder,
+//                                                       which plays in this program's process
 //   tegu_seek_bench <file> --snapshot <seconds> <png>   writes the frame at <seconds> to a PNG file
 //   tegu_seek_bench <file> --view <png> <ico>           writes what the window shows, with the
 //                                                       icon as the picture for files without video
@@ -15,11 +17,13 @@
 #include "memory_report.hpp"
 #include "player/clock.hpp"
 #include "player/player.hpp"
+#include "plugins/file_handlers.hpp"
+#include "plugins/plugin_catalog.hpp"
+#include "plugins/plugin_host.hpp"
 #include "reference_audio.hpp"
 
 #include <windows.h>
 #include <objbase.h>
-#include <timeapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -34,6 +38,19 @@ using namespace tegu;
 
 namespace {
 
+// Waits a millisecond with a high-resolution timer. Raising the process's timer resolution instead
+// would also shorten the sleeps of FFmpeg's GPU decoder in this process, which the player and the
+// plugin processes don't raise, so the timings wouldn't be the player's.
+void wait_a_millisecond() {
+	static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	LARGE_INTEGER due = {};
+	due.QuadPart = -10000; // in 100 ns units, relative
+	if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+		WaitForSingleObject(timer, INFINITE);
+	else
+		Sleep(1);
+}
+
 // Runs the message loop until done() holds. Returns the seconds it took, or NAN after timeout.
 double wait_until(const std::function<bool()>& done, double timeout) {
 	double start = clock_time();
@@ -47,7 +64,7 @@ double wait_until(const std::function<bool()>& done, double timeout) {
 			return clock_time() - start;
 		if (clock_time() - start > timeout)
 			return NAN;
-		Sleep(1);
+		wait_a_millisecond();
 	}
 }
 
@@ -164,11 +181,13 @@ int wmain(int argc, wchar_t** argv) {
 	bool snapshot = argc == 5 && std::wcscmp(argv[2], L"--snapshot") == 0;
 	bool view = argc == 5 && std::wcscmp(argv[2], L"--view") == 0;
 	bool memory = argc == 3 && std::wcscmp(argv[2], L"--memory") == 0;
-	if (argc != 2 && !snapshot && !view && !memory) {
-		std::fprintf(stderr, "usage: tegu_seek_bench <file> [--snapshot <seconds> <png> | --view <png> <ico> | --memory]\n");
+	bool plugin = argc == 4 && std::wcscmp(argv[2], L"--plugin") == 0;
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
+	if (argc != 2 && !snapshot && !view && !memory && !plugin) {
+		std::fprintf(stderr, "usage: tegu_seek_bench <file> [--plugin <folder> | --snapshot <seconds> <png> | --view <png> <ico> | --memory]\n");
 		return 2;
 	}
-	timeBeginPeriod(1);
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
 		return 1;
 
@@ -186,13 +205,20 @@ int wmain(int argc, wchar_t** argv) {
 	auto capture = std::make_unique<capture_output>(capture_format);
 	capture_output* audio = capture.get();
 	player p(hwnd, hwnd, std::move(capture));
+	std::string handler = ffmpeg_id;
+	if (plugin) {
+		wchar_t executable[MAX_PATH] = {};
+		GetModuleFileNameW(nullptr, executable, MAX_PATH);
+		p.set_plugins(find_plugins(argv[3]), executable);
+		handler = "ffmpeg";
+	}
 
 	// Opening the file a second time shows whether closing gave back what opening took
 	if (memory) {
 		wait_until([] { return false; }, 1);
 		print_memory("no file open");
 		for (const char* pass : {"first", "second"}) {
-			p.open(argv[1]);
+			p.open(argv[1], 0, handler);
 			wait_until([&] { return p.has_media(); }, 10);
 			wait_until([] { return false; }, 2);
 			print_memory((std::string(pass) + " open, playing").c_str());
@@ -206,7 +232,7 @@ int wmain(int argc, wchar_t** argv) {
 	// Opening. The first open also waits for the renderer's device, which a running player
 	// already has when the user opens a file.
 	for (const char* name : {"first open", "second open"}) {
-		p.open(argv[1]);
+		p.open(argv[1], 0, handler);
 		double opened = wait_until([&] { return p.has_media() || p.title().starts_with(L"Can't open"); }, 10);
 		if (!p.has_media()) {
 			std::fwprintf(stderr, L"%ls\n", p.title().c_str());

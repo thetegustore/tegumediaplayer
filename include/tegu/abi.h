@@ -35,6 +35,38 @@ typedef enum tegu_pixel_format {
 	TEGU_PIXELS_GPU_RGB10 = 4, // on the GPU, a DXGI_FORMAT_R10G10B10A2_UNORM texture, such as for HDR video
 } tegu_pixel_format;
 
+// The kind of pixels in a video frame. A plugin that describes its frames with tegu_video_format
+// instead of tegu_pixel_format picks one.
+typedef enum tegu_video_layout {
+	TEGU_LAYOUT_NONE = 0,        // the plugin names its format with tegu_pixel_format
+	TEGU_LAYOUT_PLANAR = 1,      // a Y plane, then a U plane and a V plane
+	TEGU_LAYOUT_SEMIPLANAR = 2,  // a Y plane, then one plane of interleaved U and V samples
+	TEGU_LAYOUT_BGRA = 3,        // 8-bit blue, green, red and alpha
+	TEGU_LAYOUT_X2BGR10 = 4,     // 10-bit red, green and blue from the low bits up, then 2 bits that are ignored, in 32 bits
+} tegu_video_layout;
+
+// The format of a plugin's video frames. A sample of 9 to 16 bits takes 2 bytes, little-endian, and
+// a sample of 8 bits takes 1.
+//
+// In memory, the planes of a frame come as the layout says. For layouts of Y, U and V, bit_depth
+// is the number of bits in each sample's value, and bit_shift is how far that value is shifted up
+// within the sample, so P010's samples have bit_depth 10 and bit_shift 6. chroma_shift_x and
+// chroma_shift_y are the base 2 logarithms of how much smaller than the luma plane the chroma
+// planes are, such as 1 and 1 for 4:2:0. They are 0 for the other layouts.
+//
+// On the GPU, a frame is a texture of the format the player names. Only these combinations exist:
+// BGRA (DXGI_FORMAT_B8G8R8A8_UNORM) and X2BGR10 (DXGI_FORMAT_R10G10B10A2_UNORM) as drawn by the
+// plugin with the alpha channel ignored, and semi-planar 4:2:0 as DXGI_FORMAT_NV12 with 8 bits and
+// as DXGI_FORMAT_P010 with 10 bits shifted by 6.
+typedef struct tegu_video_format {
+	uint32_t layout;         // tegu_video_layout
+	uint32_t gpu;            // 1 for frames on the GPU
+	uint32_t bit_depth;      // 8 to 16
+	uint32_t bit_shift;
+	uint32_t chroma_shift_x; // 0 to 2
+	uint32_t chroma_shift_y;
+} tegu_video_format;
+
 // Samples that play from the time on. The samples stay valid until the plugin's next call.
 typedef struct tegu_audio_block {
 	const float* samples; // interleaved
@@ -51,8 +83,10 @@ typedef struct tegu_video_frame {
 	double duration;
 
 	// For frames on the GPU, the ID3D11Texture2D the plugin draws the frame into, which the player
-	// sets before read_video. It has the media's size and pixel format, binds as a render target and
-	// a shader resource, and is one of a few the player takes turns with.
+	// sets before read_video. It has the media's size and format, and is one of a few the player
+	// takes turns with. Its size is rounded up to an even number for NV12 and P010. It binds as a
+	// render target and a shader resource, except as NV12 and P010, which bind as a shader resource
+	// only, so the plugin fills them by copying into them.
 	void* texture;
 } tegu_video_frame;
 

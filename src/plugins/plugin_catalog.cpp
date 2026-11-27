@@ -22,6 +22,7 @@ namespace {
 bool read_plays_files(const record_reader& fields, plugin_description& plugin) {
 	namespace f = msg::role_field;
 	plugin.priority = int(std::clamp<int64_t>(fields.get_int(f::priority).value_or(0), INT32_MIN, INT32_MAX));
+	plugin.fallback = fields.get_bool(f::fallback).value_or(false);
 	fields.each(f::extension, value_type::text, [&](const field_view& extension) {
 		if (!extension.value.empty())
 			plugin.extensions.push_back(ascii_lowercase(record_reader::text_of(extension)));
@@ -160,6 +161,8 @@ std::vector<uint8_t> read_file_header(const std::filesystem::path& file) {
 }
 
 bool plugin_claims(const plugin_description& plugin, const std::filesystem::path& file, std::span<const uint8_t> header) {
+	if (plugin.fallback)
+		return true;
 	for (const plugin_pattern& pattern : plugin.patterns) {
 		if (pattern.file_offset + pattern.bytes.size() <= header.size() && std::memcmp(header.data() + pattern.file_offset, pattern.bytes.data(), pattern.bytes.size()) == 0)
 			return true;

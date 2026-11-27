@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,20 +45,88 @@ typedef struct tegu_media {
 	uint32_t channel_mask; // speaker positions, as in WAVEFORMATEXTENSIBLE, or 0 for the usual layout
 	int audio_track_count; // tracks select_audio_track can choose between
 
-	// Video, in frames of this size and format. No video when width is 0.
+	// Video, in frames of this size and format. No video when width is 0. The format is video_format
+	// when its layout is not TEGU_LAYOUT_NONE, and otherwise pixel_format. A plugin whose format is
+	// one of the tegu_pixel_format values and that sets video_format also tells the player the
+	// pixel_format, so players that don't know video_format play it.
 	int width;
 	int height;
 	uint32_t pixel_format; // tegu_pixel_format
+	tegu_video_format video_format;
 	tegu_color color;
 	double frame_rate; // frames per second, or 0 when unknown
+	int rotation;      // clockwise quarter turns that show the video upright
 
 	// The songs or other parts of the file the user can choose between, such as the songs of a game's
 	// soundtrack in one file. Each opens on its own, as host::sub_track() says. 0 or 1 for a file of
 	// one.
 	int sub_track_count;
+
+	// For a plugin that describes the file's streams by their index, as host::info does: the audio
+	// track that plays from the open, from 0, and the index of the stream that plays as the video, or
+	// -1, which it is before open, when the plugin names no streams
+	int audio_track;
+	int video_stream;
 } tegu_media;
 
+// What the frames of a video carry besides their pixels. A value left at 0 is unspecified or, for
+// the mastering display and the content light level, absent.
+typedef struct tegu_mastering_display {
+	double red[2];   // CIE 1931 x and y of the display's primaries and white point
+	double green[2];
+	double blue[2];
+	double white[2];
+	double min_luminance; // nits
+	double max_luminance;
+} tegu_mastering_display;
+
+typedef struct tegu_frame_info {
+	int chroma_location; // 0 for unspecified, else H.273's chroma_sample_loc_type plus 1
+	int has_mastering;
+	tegu_mastering_display mastering;
+	int has_content_light;
+	uint32_t max_cll;  // nits of the brightest pixel in the content
+	uint32_t max_fall; // nits of the brightest frame's average
+} tegu_frame_info;
+
 namespace tegu {
+
+// The formats of tegu_media::video_format
+namespace video_formats {
+
+constexpr tegu_video_format planar(uint32_t bit_depth, uint32_t chroma_shift_x, uint32_t chroma_shift_y, uint32_t bit_shift = 0) {
+	return {TEGU_LAYOUT_PLANAR, 0, bit_depth, bit_shift, chroma_shift_x, chroma_shift_y};
+}
+
+constexpr tegu_video_format semiplanar(uint32_t bit_depth, uint32_t chroma_shift_x, uint32_t chroma_shift_y, uint32_t bit_shift = 0) {
+	return {TEGU_LAYOUT_SEMIPLANAR, 0, bit_depth, bit_shift, chroma_shift_x, chroma_shift_y};
+}
+
+// In memory
+inline constexpr tegu_video_format i420 = planar(8, 1, 1);
+inline constexpr tegu_video_format nv12 = semiplanar(8, 1, 1);
+inline constexpr tegu_video_format p010 = semiplanar(10, 1, 1, 6);
+inline constexpr tegu_video_format p012 = semiplanar(12, 1, 1, 4);
+inline constexpr tegu_video_format p016 = semiplanar(16, 1, 1);
+inline constexpr tegu_video_format bgra = {TEGU_LAYOUT_BGRA, 0, 8, 0, 0, 0};
+inline constexpr tegu_video_format x2bgr10 = {TEGU_LAYOUT_X2BGR10, 0, 10, 0, 0, 0};
+
+// On the GPU
+inline constexpr tegu_video_format gpu_bgra = {TEGU_LAYOUT_BGRA, 1, 8, 0, 0, 0};
+inline constexpr tegu_video_format gpu_x2bgr10 = {TEGU_LAYOUT_X2BGR10, 1, 10, 0, 0, 0};
+inline constexpr tegu_video_format gpu_nv12 = {TEGU_LAYOUT_SEMIPLANAR, 1, 8, 0, 1, 1};
+inline constexpr tegu_video_format gpu_p010 = {TEGU_LAYOUT_SEMIPLANAR, 1, 10, 6, 1, 1};
+
+}
+
+// What only the plugin knows of how playback goes, for host::statistics. The player counts the frames
+// it gets itself. A value left out is one the plugin doesn't know.
+struct playback_counts {
+	std::optional<int64_t> bytes_read;
+	std::optional<int64_t> video_skipped; // frames decoded and dropped without giving them to the player
+	std::string_view pixel_format;        // the name of the decoded video's pixel format, empty when unknown
+	std::optional<bool> gpu_decoding;
+};
 
 // What the player offers an open file or visualizer, and what the plugin tells the player about it.
 // The plugin may tell the player things only while the player is in a call into the plugin, such as
@@ -98,6 +167,45 @@ public:
 		post(m);
 	}
 
+	// A labeled value about one stream of the file, from its index in the file. The audio or video group
+	// says what kind of stream it is, and the media information window lists each stream apart.
+	void info(msg::info_group group, int stream, std::string_view name, std::string_view value) const {
+		message_writer m(msg::info);
+		m.add_int(msg::info_field::group, group);
+		m.add_text(msg::info_field::name, name);
+		m.add_text(msg::info_field::value, value);
+		m.add_int(msg::info_field::stream, stream);
+		post(m);
+	}
+
+	// A labeled value about a stream that is neither audio nor video, such as subtitles or cover art,
+	// with the name of its kind
+	void info(int stream, std::string_view kind, std::string_view name, std::string_view value) const {
+		message_writer m(msg::info);
+		m.add_int(msg::info_field::group, msg::file_group);
+		m.add_text(msg::info_field::name, name);
+		m.add_text(msg::info_field::value, value);
+		m.add_int(msg::info_field::stream, stream);
+		m.add_text(msg::info_field::kind, kind);
+		post(m);
+	}
+
+	// The counts of how playback goes, which the statistics and codec tabs show. The plugin may post
+	// them again as they grow.
+	void statistics(const playback_counts& counts) const {
+		namespace f = msg::statistics_field;
+		message_writer m(msg::statistics);
+		if (counts.bytes_read)
+			m.add_int(f::bytes_read, *counts.bytes_read);
+		if (counts.video_skipped)
+			m.add_int(f::video_skipped, *counts.video_skipped);
+		if (!counts.pixel_format.empty())
+			m.add_text(f::pixel_format, counts.pixel_format);
+		if (counts.gpu_decoding)
+			m.add_bool(f::gpu_decoding, *counts.gpu_decoding);
+		post(m);
+	}
+
 	// The cover art of the file, or of one of its sub-tracks, as the bytes of a picture file such as a
 	// PNG or JPEG file
 	void cover(std::span<const uint8_t> picture) const { cover(picture, -1); }
@@ -116,13 +224,16 @@ public:
 		post(m);
 	}
 
-	// The name of an audio track, from 0, and its language, such as "jpn"
-	void audio_track(int index, std::string_view name, std::string_view language = {}) const {
+	// The name of an audio track, from 0, and its language, such as "jpn". A plugin that describes the
+	// file's streams by their index also names the track's stream.
+	void audio_track(int index, std::string_view name, std::string_view language = {}, int stream = -1) const {
 		message_writer m(msg::audio_track);
 		m.add_int(msg::audio_track_field::index, index);
 		m.add_text(msg::audio_track_field::name, name);
 		if (!language.empty())
 			m.add_text(msg::audio_track_field::language, language);
+		if (stream >= 0)
+			m.add_int(msg::audio_track_field::stream, stream);
 		post(m);
 	}
 
@@ -144,6 +255,38 @@ public:
 	void duration(double seconds) const {
 		message_writer m(msg::duration);
 		m.add_number(msg::duration_field::seconds, seconds);
+		post(m);
+	}
+
+	// What the video frames carry, from the frame read_video returns and on. Call it during read_video
+	// when a value changes. It replaces the values from before.
+	void frame_info(const tegu_frame_info& info) const {
+		namespace f = msg::frame_info_field;
+		message_writer m(msg::frame_info);
+		if (info.chroma_location > 0)
+			m.add_int(f::chroma_location, info.chroma_location);
+		if (info.has_mastering) {
+			namespace d = msg::mastering_field;
+			const tegu_mastering_display& s = info.mastering;
+			m.begin_record(f::mastering);
+			m.add_number(d::red_x, s.red[0]);
+			m.add_number(d::red_y, s.red[1]);
+			m.add_number(d::green_x, s.green[0]);
+			m.add_number(d::green_y, s.green[1]);
+			m.add_number(d::blue_x, s.blue[0]);
+			m.add_number(d::blue_y, s.blue[1]);
+			m.add_number(d::white_x, s.white[0]);
+			m.add_number(d::white_y, s.white[1]);
+			m.add_number(d::min_luminance, s.min_luminance);
+			m.add_number(d::max_luminance, s.max_luminance);
+			m.end_record();
+		}
+		if (info.has_content_light) {
+			m.begin_record(f::content_light);
+			m.add_int(msg::content_light_field::max_cll, info.max_cll);
+			m.add_int(msg::content_light_field::max_fall, info.max_fall);
+			m.end_record();
+		}
 		post(m);
 	}
 
@@ -195,6 +338,12 @@ typedef struct tegu_plugin {
 	// new values. Null for a plugin that reads the settings struct as it plays, or that takes a change
 	// from the next file on.
 	void (*settings_changed)(void* file);
+
+	// Tells how the next seek lands, which the player calls before each seek. A fast seek lands on a
+	// keyframe or the nearest cheap point, as a scrub needs, and an exact seek decodes up to the time.
+	// Null for a plugin that always lands the same way, and the player then skips what comes before
+	// the time itself.
+	void (*set_seek_mode)(void* file, int fast);
 } tegu_plugin;
 
 // A visualizer. open, close and render are needed.
@@ -227,6 +376,19 @@ constexpr std::array<pattern, sizeof...(Patterns)> pattern_list(Patterns... patt
 	return {patterns...};
 }
 
+// The tegu_pixel_format that names the format, or 0 for a format that has none
+constexpr uint32_t legacy_pixel_format(const tegu_video_format& v) {
+	if (v.gpu) {
+		if (v.layout == TEGU_LAYOUT_BGRA)
+			return TEGU_PIXELS_GPU_BGRA;
+		return v.layout == TEGU_LAYOUT_X2BGR10 ? TEGU_PIXELS_GPU_RGB10 : 0;
+	}
+	if (v.layout == TEGU_LAYOUT_BGRA)
+		return TEGU_PIXELS_BGRA;
+	bool i420 = v.layout == TEGU_LAYOUT_PLANAR && v.bit_depth == 8 && v.bit_shift == 0 && v.chroma_shift_x == 1 && v.chroma_shift_y == 1;
+	return i420 ? TEGU_PIXELS_I420 : 0;
+}
+
 // Calls add with each part of the text between the separators
 template <typename Add>
 constexpr void split(std::string_view text, char separator, Add&& add) {
@@ -248,12 +410,14 @@ constexpr std::vector<uint8_t> encode_plugin_info(const char* name, const char* 
 }
 
 template <size_t Count>
-constexpr std::vector<uint8_t> encode_plays_files(const char* extensions, int priority, const std::array<pattern, Count>& patterns) {
+constexpr std::vector<uint8_t> encode_plays_files(const char* extensions, int priority, const std::array<pattern, Count>& patterns, bool fallback = false) {
 	namespace f = tegu::msg::role_field;
 	tegu::message_writer m(tegu::msg::role);
 	m.add_int(f::kind, tegu::msg::plays_files);
 	split(extensions, '|', [&](std::string_view extension) { m.add_text(f::extension, extension); });
 	m.add_int(f::priority, priority);
+	if (fallback)
+		m.add_bool(f::fallback, true);
 	for (const pattern& p : patterns) {
 		m.begin_record(f::pattern);
 		m.add_int(tegu::msg::pattern_field::offset, p.file_offset);
@@ -503,6 +667,7 @@ inline void* open_file(void* handle, const uint8_t* request, uint32_t size) {
 	auto* s = new open_state{tegu::host(handle, post, sub_track, m->fields.get_pointer(f::d3d11_device), settings_values())};
 	tegu_media media = {};
 	media.duration = -1;
+	media.video_stream = -1;
 	s->state = plugin_getter()->open(&s->host, path.c_str(), &media);
 	if (!s->state) {
 		delete s;
@@ -518,17 +683,37 @@ inline void* open_file(void* handle, const uint8_t* request, uint32_t size) {
 		reply.add_int(mf::channels, media.channels);
 		reply.add_int(mf::channel_mask, media.channel_mask);
 		reply.add_int(mf::audio_track_count, media.audio_track_count);
+		if (media.audio_track > 0)
+			reply.add_int(mf::audio_track, media.audio_track);
 	}
 	if (media.width > 0) {
 		reply.add_int(mf::width, media.width);
 		reply.add_int(mf::height, media.height);
-		reply.add_int(mf::pixel_format, media.pixel_format);
+		if (media.video_format.layout != TEGU_LAYOUT_NONE) {
+			const tegu_video_format& v = media.video_format;
+			reply.begin_record(mf::video_format);
+			reply.add_int(tegu::msg::video_format_field::layout, v.layout);
+			reply.add_bool(tegu::msg::video_format_field::gpu, v.gpu != 0);
+			reply.add_int(tegu::msg::video_format_field::bit_depth, v.bit_depth);
+			reply.add_int(tegu::msg::video_format_field::bit_shift, v.bit_shift);
+			reply.add_int(tegu::msg::video_format_field::chroma_shift_x, v.chroma_shift_x);
+			reply.add_int(tegu::msg::video_format_field::chroma_shift_y, v.chroma_shift_y);
+			reply.end_record();
+			if (uint32_t legacy = legacy_pixel_format(v))
+				reply.add_int(mf::pixel_format, legacy);
+		} else {
+			reply.add_int(mf::pixel_format, media.pixel_format);
+		}
+		if (media.rotation & 3)
+			reply.add_int(mf::rotation, media.rotation & 3);
 		reply.add_int(mf::color_primaries, media.color.primaries);
 		reply.add_int(mf::color_transfer, media.color.transfer);
 		reply.add_int(mf::color_matrix, media.color.matrix);
 		reply.add_bool(mf::full_range, media.color.full_range != 0);
 		if (media.frame_rate > 0)
 			reply.add_number(mf::frame_rate, media.frame_rate);
+		if (media.video_stream >= 0)
+			reply.add_int(mf::video_stream, media.video_stream);
 	}
 	if (media.sub_track_count > 1)
 		reply.add_int(mf::sub_track_count, media.sub_track_count);
@@ -607,6 +792,8 @@ inline void message(void* state, const uint8_t* bytes, uint32_t size) {
 		plugin->set_repeat(s->state, m->fields.get_bool(tegu::msg::repeat_field::on).value_or(false) ? 1 : 0);
 	if (m->type == tegu::msg::select_audio_track && plugin && plugin->select_audio_track)
 		plugin->select_audio_track(s->state, int(m->fields.get_int(tegu::msg::select_audio_track_field::index).value_or(0)));
+	if (m->type == tegu::msg::seek_mode && plugin && plugin->set_seek_mode)
+		plugin->set_seek_mode(s->state, m->fields.get_bool(tegu::msg::seek_mode_field::fast).value_or(false) ? 1 : 0);
 }
 
 inline std::vector<uint8_t> hello_reply;
@@ -627,6 +814,8 @@ inline const uint8_t* load(const uint8_t* hello, uint32_t size, uint32_t* reply_
 			reply.add_int(f::handles, tegu::msg::repeat);
 		if (plugin->select_audio_track)
 			reply.add_int(f::handles, tegu::msg::select_audio_track);
+		if (plugin->set_seek_mode)
+			reply.add_int(f::handles, tegu::msg::seek_mode);
 		reply.add_pointer(f::open, reinterpret_cast<const void*>(&open_file));
 		reply.add_pointer(f::close, reinterpret_cast<const void*>(&close_file));
 		reply.add_pointer(f::read_audio, reinterpret_cast<const void*>(&read_audio));
@@ -656,25 +845,42 @@ extern "C" __declspec(dllexport) inline const uint8_t* tegu_load(const uint8_t* 
 // literal's closing null isn't part of the pattern.
 #define TEGU_PATTERN(file_offset, literal) tegudetail::pattern{file_offset, literal, static_cast<uint32_t>(sizeof(literal) - 1)}
 
+// The player reads the info section as one block. AddressSanitizer would put a guard after each
+// message, which a read of the block then trips over, so the messages stay out of its checks.
+#if defined(__SANITIZE_ADDRESS__)
+#define TEGUDETAIL_INFO_UNCHECKED __declspec(no_sanitize_address)
+#else
+#define TEGUDETAIL_INFO_UNCHECKED
+#endif
+
 // Each declaration puts a message in the info section, which the linker keeps because it is exported
 #define TEGUDETAIL_INFO(variable, ...) \
 	__pragma(section(TEGU_INFO_SECTION, read)) \
 	struct variable##_encoder { \
 		static constexpr std::vector<uint8_t> encode() { return __VA_ARGS__; } \
 	}; \
-	extern "C" __declspec(dllexport) __declspec(allocate(TEGU_INFO_SECTION)) alignas(tegu_info_alignment) const auto variable = tegudetail::to_array<variable##_encoder>();
+	extern "C" __declspec(dllexport) __declspec(allocate(TEGU_INFO_SECTION)) TEGUDETAIL_INFO_UNCHECKED alignas(tegu_info_alignment) const auto variable = tegudetail::to_array<variable##_encoder>();
 
 // Names the plugin, once in each DLL. What the plugin does comes in its role declarations below.
 #define TEGU_DEFINE_PLUGIN(display_name, version_text) TEGUDETAIL_INFO(tegu_plugin_info, tegudetail::encode_plugin_info(display_name, version_text))
+
+#define TEGUDETAIL_PLAYS_FILES(extension_list, plugin_priority, fallback, get_plugin_function, ...) \
+	static constexpr auto tegu_pattern_list = tegudetail::pattern_list(__VA_ARGS__); \
+	TEGUDETAIL_INFO(tegu_plays_files_role, tegudetail::encode_plays_files(extension_list, plugin_priority, tegu_pattern_list, fallback)) \
+	static const tegudetail::plugin_registration tegu_plugin_registration(get_plugin_function);
 
 // The role of a plugin that plays files: its extensions separated by |, such as "mod|xm", its
 // priority among plugins for the same file, the function that returns its functions, and any byte
 // patterns written with TEGU_PATTERN. A file is the plugin's when one of its patterns matches, or else
 // when its extension is one of the plugin's.
 #define TEGU_PLAYS_FILES(extension_list, plugin_priority, get_plugin_function, ...) \
-	static constexpr auto tegu_pattern_list = tegudetail::pattern_list(__VA_ARGS__); \
-	TEGUDETAIL_INFO(tegu_plays_files_role, tegudetail::encode_plays_files(extension_list, plugin_priority, tegu_pattern_list)) \
-	static const tegudetail::plugin_registration tegu_plugin_registration(get_plugin_function);
+	TEGUDETAIL_PLAYS_FILES(extension_list, plugin_priority, false, get_plugin_function, __VA_ARGS__)
+
+// The same role for a plugin that also tries files it doesn't claim, such as a player of many formats.
+// The extensions still feed the open dialog and adding a folder's files. A player that predates this
+// role treats the plugin as claiming only its extensions and patterns.
+#define TEGU_PLAYS_ANY_FILE(extension_list, plugin_priority, get_plugin_function, ...) \
+	TEGUDETAIL_PLAYS_FILES(extension_list, plugin_priority, true, get_plugin_function, __VA_ARGS__)
 
 // The role of a visualizer, with the function that returns its functions
 #define TEGU_VISUALIZER(get_visualizer_function) \

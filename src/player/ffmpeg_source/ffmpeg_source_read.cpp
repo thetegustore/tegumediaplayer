@@ -16,10 +16,6 @@ constexpr int min_queue_packets = 25;
 // While scrubbing, a fast seek waits this long for the previous one to show a frame
 constexpr double scrub_wait = 0.25;
 
-// How far before its target a fast seek may land. Files with sparse keyframes, down to one for the
-// whole file, would otherwise show a frame far from where the user points.
-constexpr double fast_seek_window = 1.0;
-
 bool has_enough_packets(const packet_queue& q, const AVStream* st) {
 	if (!st || av::is_attached_picture(st))
 		return true;

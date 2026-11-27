@@ -1,6 +1,6 @@
 // Reading plugins' info from their DLL files without running them, and which files a plugin claims
 //
-//   plugin_catalog_test <folder holding tegu_test_plugin.dll>
+//   plugin_catalog_test <folder holding tegu_test_plugin.dll> <folder holding tegu_test_fallback_plugin.dll>
 
 #include "plugins/plugin_catalog.hpp"
 
@@ -23,6 +23,7 @@ using namespace tegu;
 namespace {
 
 std::filesystem::path plugin_folder;
+std::filesystem::path fallback_folder;
 
 std::vector<uint8_t> bytes(std::string_view text) {
 	return {text.begin(), text.end()};
@@ -152,14 +153,53 @@ void an_extension_claims_a_file_in_any_case() {
 	CHECK(file_extension(L"C:\\music\\song").empty());
 }
 
+void reads_the_fallback_role_without_running_the_plugin() {
+	std::string error;
+	std::optional<plugin_description> p = read_plugin(fallback_folder / L"tegu_test_fallback_plugin.dll", error);
+	CHECK(p.has_value());
+	if (!p)
+		return;
+	CHECK(p->fallback);
+	CHECK((p->extensions == std::vector<std::string>{"fbk"}));
+	CHECK(p->priority == 5);
+	CHECK(GetModuleHandleW(L"tegu_test_fallback_plugin.dll") == nullptr);
+}
+
+void a_role_without_the_fallback_field_is_not_fallback() {
+	std::string error;
+	std::optional<plugin_description> p = parse_plugin_info(section({named("Plain"), role(msg::plays_files)}), error);
+	CHECK(p.has_value() && !p->fallback);
+	std::optional<plugin_description> test_plugin = read_plugin(plugin_folder / L"tegu_test_plugin.dll", error);
+	CHECK(test_plugin.has_value() && !test_plugin->fallback);
+
+	message_writer explicit_false(msg::role);
+	explicit_false.add_int(msg::role_field::kind, msg::plays_files);
+	explicit_false.add_bool(msg::role_field::fallback, false);
+	p = parse_plugin_info(section({named("Plain"), explicit_false.bytes()}), error);
+	CHECK(p.has_value() && !p->fallback);
+}
+
+void a_fallback_plugin_claims_a_file_no_one_else_claims() {
+	std::string error;
+	std::optional<plugin_description> fallback_plugin = read_plugin(fallback_folder / L"tegu_test_fallback_plugin.dll", error);
+	std::optional<plugin_description> test_plugin = read_plugin(plugin_folder / L"tegu_test_plugin.dll", error);
+	CHECK(fallback_plugin && test_plugin);
+	if (!fallback_plugin || !test_plugin)
+		return;
+	CHECK(plugin_claims(*fallback_plugin, L"film.mkv", bytes("not a known header")));
+	CHECK(plugin_claims(*fallback_plugin, L"no_extension", {}));
+	CHECK(!plugin_claims(*test_plugin, L"film.mkv", bytes("not a known header")));
+}
+
 }
 
 int wmain(int argc, wchar_t** argv) {
-	if (argc != 2) {
-		std::fprintf(stderr, "usage: plugin_catalog_test <folder holding tegu_test_plugin.dll>\n");
+	if (argc != 3) {
+		std::fprintf(stderr, "usage: plugin_catalog_test <folder holding tegu_test_plugin.dll> <folder holding tegu_test_fallback_plugin.dll>\n");
 		return 2;
 	}
 	plugin_folder = argv[1];
+	fallback_folder = argv[2];
 	const test::test_case tests[] = {
 		{"reads_a_plugins_info", reads_a_plugins_info},
 		{"finds_the_plugins_in_a_folder", finds_the_plugins_in_a_folder},
@@ -168,6 +208,9 @@ int wmain(int argc, wchar_t** argv) {
 		{"keeps_roles_it_doesnt_know", keeps_roles_it_doesnt_know},
 		{"a_pattern_claims_a_file_whatever_its_extension", a_pattern_claims_a_file_whatever_its_extension},
 		{"an_extension_claims_a_file_in_any_case", an_extension_claims_a_file_in_any_case},
+		{"reads_the_fallback_role_without_running_the_plugin", reads_the_fallback_role_without_running_the_plugin},
+		{"a_role_without_the_fallback_field_is_not_fallback", a_role_without_the_fallback_field_is_not_fallback},
+		{"a_fallback_plugin_claims_a_file_no_one_else_claims", a_fallback_plugin_claims_a_file_no_one_else_claims},
 	};
 	return test::run_tests(tests);
 }

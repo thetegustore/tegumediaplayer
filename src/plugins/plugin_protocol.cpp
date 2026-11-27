@@ -43,10 +43,18 @@ bool read_all(HANDLE pipe, void* data, uint32_t size) {
 
 }
 
-video_layout layout_video(int width, int height, uint32_t pixel_format) {
+video_layout layout_video(int width, int height, const video_format& format) {
 	video_layout layout;
-	if (width <= 0 || height <= 0)
+	if (width <= 0 || height <= 0 || format.gpu || !format.valid())
 		return layout;
+	auto w = uint32_t(width);
+	auto h = uint32_t(height);
+
+	// Frames that no real video reaches, which would also overflow the sizes
+	constexpr uint64_t max_frame_bytes = 1u << 30;
+	if (uint64_t(w) * h * 8 > max_frame_bytes)
+		return layout;
+
 	auto add_plane = [&](uint32_t row_bytes, uint32_t rows) {
 		uint32_t i = layout.plane_count++;
 		layout.offsets[i] = layout.size;
@@ -54,16 +62,20 @@ video_layout layout_video(int width, int height, uint32_t pixel_format) {
 		layout.rows[i] = rows;
 		layout.size += layout.strides[i] * rows;
 	};
-	auto w = uint32_t(width);
-	auto h = uint32_t(height);
-	switch (pixel_format) {
-	case TEGU_PIXELS_BGRA:
+	auto bytes = uint32_t(format.sample_bytes());
+	switch (format.layout) {
+	case TEGU_LAYOUT_BGRA:
+	case TEGU_LAYOUT_X2BGR10:
 		add_plane(w * 4, h);
 		break;
-	case TEGU_PIXELS_I420:
-		add_plane(w, h);
-		add_plane((w + 1) / 2, (h + 1) / 2);
-		add_plane((w + 1) / 2, (h + 1) / 2);
+	case TEGU_LAYOUT_PLANAR:
+		add_plane(w * bytes, h);
+		add_plane(format.chroma_width(w) * bytes, format.chroma_height(h));
+		add_plane(format.chroma_width(w) * bytes, format.chroma_height(h));
+		break;
+	case TEGU_LAYOUT_SEMIPLANAR:
+		add_plane(w * bytes, h);
+		add_plane(format.chroma_width(w) * 2 * bytes, format.chroma_height(h));
 		break;
 	default:
 		break;
@@ -71,12 +83,16 @@ video_layout layout_video(int width, int height, uint32_t pixel_format) {
 	return layout;
 }
 
-DXGI_FORMAT gpu_texture_format(uint32_t pixel_format) {
-	switch (pixel_format) {
-	case TEGU_PIXELS_GPU_BGRA:
+DXGI_FORMAT gpu_texture_format(const video_format& format) {
+	if (!format.gpu || !format.valid())
+		return DXGI_FORMAT_UNKNOWN;
+	switch (format.layout) {
+	case TEGU_LAYOUT_BGRA:
 		return DXGI_FORMAT_B8G8R8A8_UNORM;
-	case TEGU_PIXELS_GPU_RGB10:
+	case TEGU_LAYOUT_X2BGR10:
 		return DXGI_FORMAT_R10G10B10A2_UNORM;
+	case TEGU_LAYOUT_SEMIPLANAR:
+		return format.depth == 8 ? DXGI_FORMAT_NV12 : DXGI_FORMAT_P010;
 	default:
 		return DXGI_FORMAT_UNKNOWN;
 	}

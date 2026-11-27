@@ -191,6 +191,9 @@ void its_clock_stops_while_paused() {
 	f.set_visualizer_settings("200", "0");
 	f.open("songs");
 	CHECK(f.wait_until([&] { return shows_visualizer(f, 200); }, 5));
+
+	// The visualizer draws while the file opens too, and the player can pause only an opened file
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 5));
 	f.p->set_paused(true);
 	Sleep(200);
 	auto clock_now = [&] {

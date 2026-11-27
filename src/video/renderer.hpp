@@ -21,9 +21,9 @@ namespace tegu {
 // Each frame is converted once to the colors the window shows, into an image with mipmaps. Drawing
 // scales that image: down through the mipmaps, and up with the filter the options choose. HDR video
 // shows in HDR on a monitor with HDR turned on, unless the options turn HDR off, and is tone mapped
-// to SDR on others. The renderer keeps its own
-// copy of the last uploaded frame, so it can redraw and convert it again without the decoder's
-// frame. All calls come from one thread.
+// to SDR on others. The renderer keeps the last uploaded frame, as a copy of its own or as the
+// plugin's texture, so it can redraw and convert it again without the decoder's frame. All calls
+// come from one thread.
 class renderer {
 public:
 	renderer();
@@ -41,8 +41,14 @@ public:
 	// renderer draws nothing, and only a new renderer shows video again.
 	bool lost() const;
 
-	// Copies the frame. Rotation is in clockwise quarter turns.
+	// Takes the frame. Rotation is in clockwise quarter turns. A frame of AV_PIX_FMT_D3D11 without a
+	// hardware frames context holds a texture of this device in data[0], which the renderer reads
+	// as it is and keeps, along with the frame's lock on it, until the next upload or clear().
 	void upload(const AVFrame* frame, int rotation);
+
+	// The colors and the chroma siting of the last uploaded frame
+	const color_description& frame_color() const { return m_source.color; }
+	const chroma_transform& frame_chroma() const { return m_source.chroma; }
 
 	// Forgets the frame, so the window shows black.
 	void clear();
@@ -93,6 +99,7 @@ private:
 	struct source {
 		layout lay = layout::none;
 		bool hw = false;
+		bool shared = false; // with hw, the views are of the plugin's texture
 		int width = 0;
 		int height = 0;
 		AVRational sample_aspect = {1, 1};
@@ -117,6 +124,7 @@ private:
 
 	// Uploading and converting, in renderer_convert.cpp
 	bool upload_hw(const AVFrame* frame);
+	bool upload_shared(const AVFrame* frame);
 	bool upload_sw(const AVFrame* frame);
 	void set_hw_views(DXGI_FORMAT luma, DXGI_FORMAT chroma);
 	bool ensure_image(image& img, UINT width, UINT height);
@@ -153,6 +161,10 @@ private:
 	plane m_planes[3];
 	Microsoft::WRL::ComPtr<ID3D11Texture2D> m_hw_texture;
 	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_hw_views[2];
+
+	// The frame of a plugin's texture, and the views of that texture, while it is the current frame
+	av::frame_ptr m_shared_frame{av_frame_alloc()};
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_shared_views[2];
 	DXGI_FORMAT m_image_format = DXGI_FORMAT_B8G8R8A8_UNORM;
 	image m_image;
 

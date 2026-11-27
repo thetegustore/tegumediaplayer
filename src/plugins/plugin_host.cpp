@@ -34,11 +34,12 @@ constexpr DWORD heartbeat_ms = 1000;
 // The rings for each file
 constexpr uint32_t audio_slots = 8;
 constexpr uint32_t audio_slot_frames = 4096;
-constexpr uint32_t video_slots = 4;
 constexpr int max_channels = 32;
 
-// A visualizer draws the next picture while the player shows the last one
+// A visualizer draws the next picture while the player shows the last one. It has a texture more
+// than slots, since the player keeps the picture it shows locked until the next one comes.
 constexpr uint32_t visual_slots = 2;
+constexpr uint32_t visual_textures = visual_slots + 1;
 
 // The audio a visualizer gets with each picture: this many seconds, and no fewer frames than the
 // minimum
@@ -108,7 +109,7 @@ public:
 
 		// The player handles every message a plugin posts about what it opened
 		message_writer hello(msg::hello);
-		for (msg::type type : {msg::media, msg::error, msg::info, msg::cover, msg::chapter, msg::audio_track, msg::sub_track, msg::duration})
+		for (msg::type type : {msg::media, msg::error, msg::info, msg::cover, msg::chapter, msg::audio_track, msg::sub_track, msg::duration, msg::frame_info, msg::statistics})
 			hello.add_int(msg::hello_field::handles, type);
 		hello.add_pointer(msg::hello_field::post, reinterpret_cast<const void*>(&host::post));
 		const std::vector<uint8_t>& hello_bytes = hello.bytes();
@@ -224,6 +225,11 @@ private:
 				if (m_file && c.payload.size() == sizeof(seek_payload)) {
 					seek_payload seek;
 					std::memcpy(&seek, c.payload.data(), sizeof(seek));
+					if (m_functions.handles_message(msg::seek_mode)) {
+						message_writer mode(msg::seek_mode);
+						mode.add_bool(msg::seek_mode_field::fast, seek.fast != 0);
+						send(m_file, mode);
+					}
 					m_functions.seek(m_file, seek.seconds);
 					m_audio_serial = seek.audio_serial;
 					m_video_serial = seek.video_serial;
@@ -315,13 +321,20 @@ private:
 	static void post(void* handle, const uint8_t* bytes, uint32_t size) {
 		auto* target = static_cast<post_target*>(handle);
 		host& h = *target->owner;
-		if (h.m_opening) {
-			if (std::optional<message_reader> m = message_reader::parse({bytes, size})) {
-				if (m->type == msg::media && target->what == plugin_target::file)
-					h.m_opening_media = read_plugin_media(m->fields);
-				if (m->type == msg::error)
-					h.m_opening_error = m->fields.get_text(msg::error_field::text).value_or("");
-			}
+
+		std::optional<message_reader> m = message_reader::parse({bytes, size});
+
+		// What the frames carry goes into the slots of the frames it applies to, so the player gets
+		// it with them
+		if (m && m->type == msg::frame_info && target->what == plugin_target::file) {
+			h.m_frame_info = read_frame_info(m->fields);
+			return;
+		}
+		if (h.m_opening && m) {
+			if (m->type == msg::media && target->what == plugin_target::file)
+				h.m_opening_media = read_plugin_media(m->fields);
+			if (m->type == msg::error)
+				h.m_opening_error = m->fields.get_text(msg::error_field::text).value_or("");
 		}
 		if (size > max_plugin_message_size)
 			return;
@@ -354,6 +367,7 @@ private:
 		m_opening = true;
 		m_opening_media.reset();
 		m_opening_error.clear();
+		m_frame_info = {};
 		m_file = m_functions.open(&m_file_target, request_bytes.data(), uint32_t(request_bytes.size()));
 		m_opening = false;
 		if (!m_file) {
@@ -368,8 +382,8 @@ private:
 
 		bool has_audio = media.channels > 0;
 		bool has_video = media.width > 0;
-		video_layout layout = layout_video(media.width, media.height, media.pixel_format);
-		DXGI_FORMAT texture_format = gpu_texture_format(media.pixel_format);
+		video_layout layout = layout_video(media.width, media.height, media.format);
+		DXGI_FORMAT texture_format = gpu_texture_format(media.format);
 		bool gpu = texture_format != DXGI_FORMAT_UNKNOWN;
 		if (has_audio && (media.channels > max_channels || media.sample_rate <= 0)) {
 			fail(to_utf8(ui_string(str::plugin_host::audio_format)));
@@ -396,16 +410,20 @@ private:
 		if (has_audio)
 			m_audio = shared_ring::create(shared_name(id, m_file_number, L"audio"), audio_slots, audio_slot_size);
 		if (has_video)
-			m_video = shared_ring::create(shared_name(id, m_file_number, L"video"), video_slots, video_slot_size);
+			m_video = shared_ring::create(shared_name(id, m_file_number, L"video"), video_ring_slots, video_slot_size);
 		if ((has_audio && !m_audio) || (has_video && !m_video)) {
 			fail(to_utf8(ui_string(str::plugin_host::file_memory)));
 			return;
 		}
 
-		// A texture for each slot of the video ring, since a slot holds a frame until the player is
-		// done with it
-		for (uint32_t i = 0; has_video && gpu && i < video_slots; i++) {
-			auto texture = shared_texture::create(m_device.Get(), shared_name(id, m_file_number, L"frame" + std::to_wstring(i)), UINT(media.width), UINT(media.height), texture_format);
+		// The textures for the frames that wait in the ring and those the player holds. Planar
+		// textures have an even size, and the ones the plugin can't draw into bind as shader resources.
+		bool planar_texture = media.format.layout == TEGU_LAYOUT_SEMIPLANAR;
+		UINT texture_width = UINT(media.width + (planar_texture ? media.width & 1 : 0));
+		UINT texture_height = UINT(media.height + (planar_texture ? media.height & 1 : 0));
+		UINT bind_flags = D3D11_BIND_SHADER_RESOURCE | (planar_texture ? 0 : D3D11_BIND_RENDER_TARGET);
+		for (uint32_t i = 0; has_video && gpu && i < video_textures; i++) {
+			auto texture = shared_texture::create(m_device.Get(), shared_name(id, m_file_number, L"frame" + std::to_wstring(i)), texture_width, texture_height, texture_format, bind_flags);
 			if (!texture) {
 				fail(to_utf8(ui_string(str::plugin_host::video_textures)));
 				return;
@@ -424,7 +442,7 @@ private:
 
 		// The plugin's messages about the file went to the player before this
 		opened_payload opened = {m_functions.handles_message(msg::repeat) ? 1u : 0u, m_functions.handles_message(msg::select_audio_track) ? 1u : 0u, m_file_number, audio_slots, audio_slot_size,
-			video_slots, video_slot_size, uint32_t(m_textures.size())};
+			video_ring_slots, video_slot_size, uint32_t(m_textures.size()), m_functions.handles_message(msg::seek_mode) ? 1u : 0u};
 		write_message(m_to_player, uint32_t(plugin_reply::opened), &opened, sizeof(opened));
 	}
 
@@ -489,7 +507,7 @@ private:
 		}
 		m_visual_time = 0;
 		m_last_visual = NAN;
-		visualizing_payload reply = {ring_number, visual_slots};
+		visualizing_payload reply = {ring_number, visual_slots, visual_textures};
 		write_message(m_to_player, uint32_t(plugin_reply::visualizing), &reply, sizeof(reply));
 	}
 
@@ -497,13 +515,14 @@ private:
 		return size.width > 0 && size.height > 0 && size.width <= max_visual_side && size.height <= max_visual_side;
 	}
 
-	// A texture for each slot of the visualizer's ring at the wanted size, under a new number
+	// The textures for the pictures that wait in the visualizer's ring and the one the player shows, at
+	// the wanted size, under a new number
 	bool make_visual_textures() {
 		m_visual_textures.clear();
 		m_visual_size = m_wanted_visual_size;
 		m_visual_texture_number = ++m_file_number;
 		m_next_visual_texture = 0;
-		for (uint32_t i = 0; i < visual_slots; i++) {
+		for (uint32_t i = 0; i < visual_textures; i++) {
 			auto texture = shared_texture::create(m_device.Get(), shared_name(GetCurrentProcessId(), m_visual_texture_number, L"frame" + std::to_wstring(i)), m_visual_size.width,
 				m_visual_size.height, DXGI_FORMAT_B8G8R8A8_UNORM);
 			if (!texture)
@@ -560,8 +579,24 @@ private:
 		slot->texture_number = m_visual_texture_number;
 		slot->texture = m_next_visual_texture;
 		slot->size = m_visual_size;
-		m_next_visual_texture = (m_next_visual_texture + 1) % visual_slots;
+		m_next_visual_texture = (m_next_visual_texture + 1) % visual_textures;
 		m_visual_ring->publish();
+	}
+
+	// Locks the first texture from the index on that the player doesn't hold, and sets the index to
+	// it. The player lets go of frames out of order, such as the frame on screen while paused, so a
+	// texture the player holds is passed over. Only when it holds them all does this wait for the one
+	// at the index. Null when that wait runs out.
+	shared_texture* lock_free_texture(uint32_t& index) {
+		uint32_t count = uint32_t(m_textures.size());
+		for (uint32_t i = 0; i < count; i++) {
+			uint32_t candidate = (index + i) % count;
+			if (m_textures[candidate]->lock(0)) {
+				index = candidate;
+				return m_textures[candidate].get();
+			}
+		}
+		return m_textures[index]->lock(texture_wait_ms) ? m_textures[index].get() : nullptr;
 	}
 
 	// Fills the audio ring's next slot, which this thread owns, from the plugin's current block
@@ -602,8 +637,9 @@ private:
 		auto* slot = static_cast<video_slot*>(m_video->next_free());
 		*slot = {m_video_serial};
 		tegu_video_frame frame = {};
-		shared_texture* target = m_textures.empty() ? nullptr : m_textures[m_next_texture].get();
-		bool read = !target || target->lock(texture_wait_ms);
+		uint32_t texture = m_next_texture;
+		shared_texture* target = m_textures.empty() ? nullptr : lock_free_texture(texture);
+		bool read = m_textures.empty() || target;
 		if (read && target)
 			frame.texture = target->texture();
 		read = read && m_functions.read_video(m_file, &frame) == TEGU_RESULT_OK;
@@ -619,9 +655,10 @@ private:
 		}
 		slot->time = m_video_time.place(frame.time, frame.duration, slot->loop);
 		slot->duration = frame.duration;
+		slot->info = m_frame_info;
 		if (target) {
-			slot->texture = m_next_texture;
-			m_next_texture = (m_next_texture + 1) % uint32_t(m_textures.size());
+			slot->texture = texture;
+			m_next_texture = (texture + 1) % uint32_t(m_textures.size());
 			m_video->publish();
 			return;
 		}
@@ -693,6 +730,7 @@ private:
 	std::unique_ptr<shared_ring> m_video;
 	std::vector<std::unique_ptr<shared_texture>> m_textures; // for frames on the GPU
 	uint32_t m_next_texture = 0;
+	frame_info_slot m_frame_info = {}; // what the plugin's frame_info messages said last
 	int32_t m_audio_serial = 0;
 	int32_t m_video_serial = 0;
 	stream_timeline m_audio_time;

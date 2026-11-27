@@ -2,12 +2,15 @@
 
 #include "player/media_source.hpp"
 #include "player/session.hpp"
+#include "plugins/frame_conversion.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "plugins/plugin_process.hpp"
 #include "plugins/shared_ring.hpp"
 #include "plugins/shared_video_frames.hpp"
 
+#include <atomic>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -42,10 +45,20 @@ private:
 	// session says the file holds
 	void take_messages();
 	void describe_file();
-	void seek(double target);
+	void seek(double target, seek_mode mode);
+
+	// Puts what the plugin posted about playback into the session's statistics, beside the player's
+	// own counts of the frames it gets
+	void take_statistics();
 	void switch_audio_track();
 
-	// Frames on the GPU belong to the device they were copied for, so a new device opens the file
+	// Plays the audio track from where the plugin stands, without a seek
+	void select_audio_track(int track);
+
+	// Puts the audio track that plays in the window title, when there is a choice of tracks
+	void show_audio_track();
+
+	// Frames on the GPU belong to the device their textures were opened on, so a new device opens the file
 	// in the plugin again, where it plays
 	void change_device();
 
@@ -85,9 +98,11 @@ private:
 	std::unique_ptr<shared_ring> m_audio;
 	std::unique_ptr<shared_ring> m_video;
 	std::unique_ptr<shared_video_frames> m_gpu_frames; // for frames on the GPU
+	std::optional<frame_conversion> m_conversion;       // for frames in memory
 	int m_audio_track = 0;
 	bool m_plays_repeat = false;         // the plugin repeats by itself, without a gap
 	bool m_selects_audio_tracks = false; // the plugin switches between its audio tracks
+	bool m_handles_seek_mode = false;    // the plugin lands a fast seek and an exact seek differently
 	bool m_repeat_sent = false;  // what the plugin was last told
 	std::thread m_audio_thread;
 	std::thread m_video_thread;

@@ -15,9 +15,10 @@ namespace tegu {
 // starts. Both sides lock it with key 0.
 class shared_texture {
 public:
-	// Makes the texture under the name, binding as a render target and a shader resource. Returns null
-	// when it can't be made.
-	static std::unique_ptr<shared_texture> create(ID3D11Device* device, const std::wstring& name, UINT width, UINT height, DXGI_FORMAT format);
+	// Makes the texture under the name, binding as a render target and a shader resource unless the
+	// flags say otherwise. Returns null when it can't be made.
+	static std::unique_ptr<shared_texture> create(ID3D11Device* device, const std::wstring& name, UINT width, UINT height, DXGI_FORMAT format,
+		UINT bind_flags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
 
 	// Opens a texture another process made, while that process keeps it. Returns null when there is
 	// none under the name.

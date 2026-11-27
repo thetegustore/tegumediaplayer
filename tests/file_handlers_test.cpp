@@ -37,6 +37,22 @@ void ffmpeg_claims_every_file_after_the_plugins() {
 	CHECK((claiming_handlers(plugins, L"film.mkv", {}) == std::vector<std::string>{ffmpeg_id}));
 }
 
+void a_fallback_plugin_claims_every_file_in_its_place_by_priority() {
+	plugin_description any = plugin(L"any.dll", "Any", {"xm"});
+	any.fallback = true;
+	any.priority = 5;
+	plugin_description mod = plugin(L"openmpt.dll", "OpenMPT", {"xm", "mod"});
+	mod.priority = 10;
+	std::vector<plugin_description> list = {mod, any};
+	CHECK((claiming_handlers(list, L"film.mkv", {}) == std::vector<std::string>{"any", ffmpeg_id}));
+	CHECK((claiming_handlers(list, L"song.xm", {}) == std::vector<std::string>{"openmpt", "any", ffmpeg_id}));
+
+	// A fallback plugin of the highest priority comes first
+	any.priority = 20;
+	list = {any, mod};
+	CHECK((claiming_handlers(list, L"song.xm", {}) == std::vector<std::string>{"any", "openmpt", ffmpeg_id}));
+}
+
 void the_only_handler_opens_without_asking() {
 	std::vector<std::string> claiming = {ffmpeg_id};
 	CHECK(settled_handler(claiming, {}, L"film.mkv") == ffmpeg_id);
@@ -65,6 +81,7 @@ int main() {
 	const test::test_case tests[] = {
 		{"a_plugins_id_is_its_file_name", a_plugins_id_is_its_file_name},
 		{"ffmpeg_claims_every_file_after_the_plugins", ffmpeg_claims_every_file_after_the_plugins},
+		{"a_fallback_plugin_claims_every_file_in_its_place_by_priority", a_fallback_plugin_claims_every_file_in_its_place_by_priority},
 		{"the_only_handler_opens_without_asking", the_only_handler_opens_without_asking},
 		{"more_than_one_handler_asks", more_than_one_handler_asks},
 		{"a_remembered_handler_opens_without_asking", a_remembered_handler_opens_without_asking},

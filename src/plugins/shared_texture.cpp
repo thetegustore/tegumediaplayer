@@ -7,7 +7,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace tegu {
 
-std::unique_ptr<shared_texture> shared_texture::create(ID3D11Device* device, const std::wstring& name, UINT width, UINT height, DXGI_FORMAT format) {
+std::unique_ptr<shared_texture> shared_texture::create(ID3D11Device* device, const std::wstring& name, UINT width, UINT height, DXGI_FORMAT format, UINT bind_flags) {
 	D3D11_TEXTURE2D_DESC desc = {};
 	desc.Width = width;
 	desc.Height = height;
@@ -16,7 +16,7 @@ std::unique_ptr<shared_texture> shared_texture::create(ID3D11Device* device, con
 	desc.Format = format;
 	desc.SampleDesc.Count = 1;
 	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	desc.BindFlags = bind_flags;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 
 	std::unique_ptr<shared_texture> t(new shared_texture);

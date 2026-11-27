@@ -18,6 +18,7 @@ namespace {
 struct sw_layout {
 	enum kind { unsupported, semiplanar, planar, rgb } kind = unsupported;
 	int bytes = 1;
+	DXGI_FORMAT rgb_format = DXGI_FORMAT_UNKNOWN;
 };
 
 sw_layout classify(const AVPixFmtDescriptor* d) {
@@ -29,7 +30,9 @@ sw_layout classify(const AVPixFmtDescriptor* d) {
 
 	if (d->flags & AV_PIX_FMT_FLAG_RGB) {
 		AVPixelFormat id = av_pix_fmt_desc_get_id(d);
-		return id == AV_PIX_FMT_BGRA || id == AV_PIX_FMT_BGR0 ? sw_layout{sw_layout::rgb, 4} : sw_layout{};
+		if (id == AV_PIX_FMT_BGRA || id == AV_PIX_FMT_BGR0)
+			return {sw_layout::rgb, 4, DXGI_FORMAT_B8G8R8A8_UNORM};
+		return id == AV_PIX_FMT_X2BGR10 ? sw_layout{sw_layout::rgb, 4, DXGI_FORMAT_R10G10B10A2_UNORM} : sw_layout{};
 	}
 
 	if (d->nb_components < 3)
@@ -64,11 +67,17 @@ AVPixelFormat conversion_target(const AVPixFmtDescriptor* d) {
 }
 
 void renderer::upload(const AVFrame* frame, int rotation) {
-	bool uploaded = frame->format == AV_PIX_FMT_D3D11 ? upload_hw(frame) : upload_sw(frame);
+	bool uploaded;
+	if (frame->format != AV_PIX_FMT_D3D11)
+		uploaded = upload_sw(frame);
+	else
+		uploaded = frame->hw_frames_ctx ? upload_hw(frame) : upload_shared(frame);
 	if (!uploaded) {
 		clear();
 		return;
 	}
+	if (!m_source.shared)
+		av_frame_unref(m_shared_frame.get());
 	m_source.width = frame->width;
 	m_source.height = frame->height;
 	m_source.sample_aspect = frame->sample_aspect_ratio;
@@ -149,6 +158,7 @@ bool renderer::upload_hw(const AVFrame* frame) {
 	device_ctx->unlock(device_ctx->lock_ctx);
 
 	m_source.hw = true;
+	m_source.shared = false;
 	if (rgb) {
 		m_source.uv_scale = {1, 1};
 		m_source.lay = layout::rgb;
@@ -220,7 +230,7 @@ bool renderer::upload_sw(const AVFrame* frame) {
 		m_source.lay = layout::planar;
 		break;
 	case sw_layout::rgb:
-		ok = ensure_plane(m_planes[0], DXGI_FORMAT_B8G8R8A8_UNORM, width, height);
+		ok = ensure_plane(m_planes[0], lay.rgb_format, width, height);
 		if (ok)
 			write_plane(m_planes[0], frame->data[0], frame->linesize[0], width * 4);
 		m_source.lay = layout::rgb;
@@ -238,6 +248,71 @@ bool renderer::upload_sw(const AVFrame* frame) {
 	}
 	m_source.uv_scale = {1, 1};
 	m_source.hw = false;
+	m_source.shared = false;
+	return true;
+}
+
+bool renderer::upload_shared(const AVFrame* frame) {
+	auto* texture = reinterpret_cast<ID3D11Texture2D*>(frame->data[0]);
+	ComPtr<ID3D11Device> device;
+	texture->GetDevice(&device);
+
+	// Drawn on a device that was lost, before this renderer took its place
+	if (device.Get() != m_device.Get())
+		return false;
+
+	D3D11_TEXTURE2D_DESC desc;
+	texture->GetDesc(&desc);
+	DXGI_FORMAT luma, chroma = DXGI_FORMAT_UNKNOWN;
+	yuv_sampling sampling;
+	switch (desc.Format) {
+	case DXGI_FORMAT_NV12:
+		luma = DXGI_FORMAT_R8_UNORM, chroma = DXGI_FORMAT_R8G8_UNORM;
+		sampling = {8, 8, 0};
+		break;
+	case DXGI_FORMAT_P010:
+		luma = DXGI_FORMAT_R16_UNORM, chroma = DXGI_FORMAT_R16G16_UNORM;
+		sampling = {10, 16, 6};
+		break;
+	case DXGI_FORMAT_B8G8R8A8_UNORM:
+	case DXGI_FORMAT_R10G10B10A2_UNORM:
+		luma = desc.Format;
+		break;
+	default:
+		return false;
+	}
+
+	// The shaders read the plugin's texture itself, through views of its planes
+	D3D11_SHADER_RESOURCE_VIEW_DESC view = {};
+	view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+	view.Texture2D.MipLevels = 1;
+	ComPtr<ID3D11ShaderResourceView> views[2];
+	view.Format = luma;
+	if (FAILED(m_device->CreateShaderResourceView(texture, &view, &views[0])))
+		return false;
+	bool rgb = chroma == DXGI_FORMAT_UNKNOWN;
+	view.Format = chroma;
+	if (!rgb && FAILED(m_device->CreateShaderResourceView(texture, &view, &views[1])))
+		return false;
+
+	// The renderer keeps the frame, and with it the texture, to convert it again when the options
+	// change
+	av_frame_unref(m_shared_frame.get());
+	if (av_frame_ref(m_shared_frame.get(), frame) < 0)
+		return false;
+	m_shared_views[0] = std::move(views[0]);
+	m_shared_views[1] = std::move(views[1]);
+	m_source.hw = true;
+	m_source.shared = true;
+	if (rgb) {
+		m_source.uv_scale = {1, 1};
+		m_source.lay = layout::rgb;
+		return true;
+	}
+	m_source.yuv = yuv_to_rgb_matrix(frame->colorspace, frame->color_range, frame->width, frame->height, sampling);
+	m_source.uv_scale = {float(frame->width) / float(desc.Width), float(frame->height) / float(desc.Height)};
+	m_source.chroma = chroma_siting(frame->chroma_location, 1, 1, {desc.Width, desc.Height}, {desc.Width / 2, desc.Height / 2});
+	m_source.lay = layout::semiplanar;
 	return true;
 }
 
@@ -307,8 +382,8 @@ bool renderer::convert(image& out, const display_output& output) {
 
 	ID3D11ShaderResourceView* views[3] = {};
 	if (m_source.hw) {
-		views[0] = m_hw_views[0].Get();
-		views[1] = m_hw_views[1].Get();
+		views[0] = m_source.shared ? m_shared_views[0].Get() : m_hw_views[0].Get();
+		views[1] = m_source.shared ? m_shared_views[1].Get() : m_hw_views[1].Get();
 	} else {
 		for (int i = 0; i < 3; i++)
 			views[i] = m_planes[i].view.Get();

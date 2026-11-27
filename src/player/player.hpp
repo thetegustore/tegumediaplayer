@@ -42,7 +42,7 @@ struct playback_statistics {
 	int video_stream = -1; // index in the file of the video that plays, or -1 for none
 	int audio_stream = -1;
 	bool gpu_decoding = false;   // the video decodes on the graphics card
-	std::string video_format;    // FFmpeg's name for the pixel format of the decoded video, if known
+	std::string video_format;    // the name of the pixel format of the decoded video, if known
 	audio_output::format output; // what the audio device plays, all zero while none is open
 
 	int64_t bytes_read = 0;

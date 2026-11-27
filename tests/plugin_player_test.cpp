@@ -251,7 +251,8 @@ void opens_the_sub_track_asked_for() {
 	CHECK(f.p->sub_track() == 1);
 	CHECK(f.p->sub_track_count() == 3);
 	std::wstring tagged = format_ui_string(str::media_info::artist_title, std::wstring(L"Another Artist"), std::wstring(L"songs"));
-	CHECK(f.p->title() == format_ui_string(str::player::sub_track_title, tagged, std::wstring(L"Second song"))); // the sub-track's own artist
+	std::wstring track = L" " + format_ui_string(str::audio_track::label, 1, 2); // the test plugin's files have two tracks
+	CHECK(f.p->title() == format_ui_string(str::player::sub_track_title, tagged, std::wstring(L"Second song")) + track); // the sub-track's own artist
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && field(info->file, L"Sub-track") == L"1");
 	std::vector<info_field> names = {{L"First song", L"0:02"}, {L"Second song", L"0:02"}, {format_ui_string(str::media_info::sub_track, 3), L""}};
@@ -308,7 +309,7 @@ void a_file_of_one_track_has_no_sub_tracks() {
 	f.open(L"tone.tegutest", "tone");
 	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
 	CHECK(f.p->sub_track_count() == 0);
-	CHECK(f.p->title() == L"tone"); // the plugin's Title tag
+	CHECK(f.p->title() == L"tone " + format_ui_string(str::audio_track::label, 1, 2)); // the plugin's Title tag, and the first of its two tracks
 	CHECK(f.p->info() && f.p->info()->sub_tracks.empty());
 }
 
@@ -336,6 +337,74 @@ void seeks_to_the_frame_at_the_time() {
 
 	// Frames last 40 ms, and the one from 1.48 s shows at 1.5 s
 	CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - 1.48) < 0.001; }, 4));
+}
+
+// The seek mode the plugin heard of with the one seek, which it reports as info
+std::wstring seek_mode_heard(fixture& f, seek_mode mode) {
+	f.open(L"tone.tegutest", "tone");
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	f.p->set_paused(true);
+	f.p->seek(1.0, mode);
+	std::wstring heard;
+	CHECK(f.wait_until([&] {
+		std::shared_ptr<const media_info> info = f.p->info();
+		heard = info ? field(info->file, L"Seek mode") : L"";
+		return !heard.empty();
+	}, 4));
+	return heard;
+}
+
+void a_fast_seek_reaches_the_plugin_as_fast() {
+	fixture f;
+	CHECK(seek_mode_heard(f, seek_mode::fast) == L"fast");
+}
+
+void an_exact_seek_reaches_the_plugin_as_exact() {
+	fixture f;
+	CHECK(seek_mode_heard(f, seek_mode::exact) == L"exact");
+}
+
+void a_plugin_without_seek_modes_still_seeks() {
+	CHECK(SetEnvironmentVariableW(L"TEGU_TEST_NO_SEEK_MODE", L"1"));
+	{
+		fixture f;
+		CHECK(seek_mode_heard(f, seek_mode::fast) == L"none");
+
+		CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - 1.0) < 0.001; }, 4));
+	}
+	SetEnvironmentVariableW(L"TEGU_TEST_NO_SEEK_MODE", nullptr);
+}
+
+void shows_the_statistics_the_plugin_posts() {
+	fixture f;
+	f.open(L"details.tegutest", "details");
+	CHECK(f.wait_until([&] { return f.p->statistics().bytes_read == 123456; }, 6));
+	playback_statistics st = f.p->statistics();
+	CHECK(st.video_skipped >= 3);
+	CHECK(st.video_decoded >= st.video_shown + 3); // the frames the plugin dropped count as decoded
+	CHECK(st.video_format == "test_format");
+	CHECK(st.gpu_decoding);
+}
+
+void shows_the_streams_the_plugin_describes_by_index() {
+	fixture f;
+	f.open(L"details.tegutest", "details");
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	std::shared_ptr<const media_info> info = f.p->info();
+	CHECK(info && info->streams.size() == 3);
+	if (!info || info->streams.size() != 3)
+		return;
+	const std::wstring video = std::wstring(ui_string(str::media_info::video_kind));
+	const std::wstring audio = std::wstring(ui_string(str::media_info::audio_kind));
+	CHECK(info->streams[0].index == 0 && info->streams[0].kind == video && field(info->streams[0].fields, L"Codec") == L"Test video");
+	CHECK(!field(info->streams[0].fields, ui_string(str::media_info::size)).empty());
+	CHECK(info->streams[1].index == 1 && info->streams[1].kind == audio && field(info->streams[1].fields, L"Codec") == L"Test audio");
+	CHECK(!field(info->streams[1].fields, ui_string(str::media_info::channels)).empty());
+	CHECK(info->streams[2].index == 2 && info->streams[2].kind == audio && field(info->streams[2].fields, L"Codec") == L"Test commentary");
+
+	// The streams that play are the first of each kind
+	playback_statistics st = f.p->statistics();
+	CHECK(st.video_stream == 0 && st.audio_stream == 1);
 }
 
 void a_seek_right_after_opening_plays_from_there() {
@@ -381,6 +450,28 @@ void plays_gpu_frames_to_the_end() {
 	f.open(L"gpu.tegutest", "gpu_bgra");
 	CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
 	CHECK(f.p->statistics().video_shown > 0);
+}
+
+void plays_nv12_and_p010_frames_on_the_gpu_to_the_end() {
+	for (const char* mode : {"gpu_nv12", "gpu_p010"}) {
+		fixture f;
+		f.open(L"gpu.tegutest", mode);
+		CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
+		CHECK(f.p->statistics().video_shown > 0);
+		CHECK(f.p->statistics().gpu_decoding);
+	}
+}
+
+void seeks_through_nv12_frames_on_the_gpu() {
+	fixture f;
+	f.open(L"gpu.tegutest", "gpu_nv12");
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	f.p->set_paused(true);
+	for (double time : {1.0, 0.2, 1.6, 0.0}) {
+		f.p->seek(time, seek_mode::exact);
+		CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - time) < 0.001; }, 4));
+	}
+	CHECK(f.p->statistics().video_format == "nv12");
 }
 
 void switches_audio_tracks() {
@@ -468,11 +559,18 @@ int wmain(int argc, wchar_t** argv) {
 		{"shows_the_name_of_an_audio_track", shows_the_name_of_an_audio_track},
 		{"a_corrected_length_replaces_the_first", a_corrected_length_replaces_the_first},
 		{"seeks_to_the_frame_at_the_time", seeks_to_the_frame_at_the_time},
+		{"a_fast_seek_reaches_the_plugin_as_fast", a_fast_seek_reaches_the_plugin_as_fast},
+		{"an_exact_seek_reaches_the_plugin_as_exact", an_exact_seek_reaches_the_plugin_as_exact},
+		{"a_plugin_without_seek_modes_still_seeks", a_plugin_without_seek_modes_still_seeks},
+		{"shows_the_statistics_the_plugin_posts", shows_the_statistics_the_plugin_posts},
+		{"shows_the_streams_the_plugin_describes_by_index", shows_the_streams_the_plugin_describes_by_index},
 		{"a_seek_right_after_opening_plays_from_there", a_seek_right_after_opening_plays_from_there},
 		{"a_seek_after_the_end_shows_the_frame_there", a_seek_after_the_end_shows_the_frame_there},
 		{"shows_bgra_frames_drawn_on_the_gpu", shows_bgra_frames_drawn_on_the_gpu},
 		{"shows_10_bit_frames_drawn_on_the_gpu", shows_10_bit_frames_drawn_on_the_gpu},
 		{"plays_gpu_frames_to_the_end", plays_gpu_frames_to_the_end},
+		{"plays_nv12_and_p010_frames_on_the_gpu_to_the_end", plays_nv12_and_p010_frames_on_the_gpu_to_the_end},
+		{"seeks_through_nv12_frames_on_the_gpu", seeks_through_nv12_frames_on_the_gpu},
 		{"switches_audio_tracks", switches_audio_tracks},
 		{"a_refused_file_shows_the_reason", a_refused_file_shows_the_reason},
 		{"a_crash_while_opening_is_reported_and_the_next_file_plays", a_crash_while_opening_is_reported_and_the_next_file_plays},

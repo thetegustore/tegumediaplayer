@@ -36,6 +36,7 @@ struct plugin_description {
 	std::vector<std::string> extensions; // in lowercase, without dots
 	int priority = 0;
 	std::vector<plugin_pattern> patterns;
+	bool fallback = false; // tries any file, beside the extensions and patterns
 
 	plugin_settings_layout settings; // what the user can set in the options window
 };
@@ -58,7 +59,8 @@ std::optional<plugin_description> read_plugin(const std::filesystem::path& path,
 std::vector<plugin_description> find_plugins(const std::filesystem::path& folder);
 
 // Whether the plugin claims the file, from its path and the first file_header_size bytes or fewer:
-// one of the plugin's patterns matches the header, or the file's extension is one of the plugin's.
+// the plugin tries any file, or one of its patterns matches the header, or the file's extension is
+// one of the plugin's.
 bool plugin_claims(const plugin_description& plugin, const std::filesystem::path& file, std::span<const uint8_t> header);
 
 // A file's extension as plugin_description::extensions holds them: in lowercase, without the dot,

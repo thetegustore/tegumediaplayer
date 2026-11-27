@@ -9,6 +9,7 @@ set(plugins_source_dir "${CMAKE_CURRENT_SOURCE_DIR}")
 # The player's helpers for reading files and converting text, which plugins build in
 add_library(tegu_plugin_util STATIC
 	"${CMAKE_SOURCE_DIR}/src/util/file_bytes.cpp"
+	"${CMAKE_SOURCE_DIR}/src/util/number_format.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/picture_bytes.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/time_text.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/utf8.cpp")
@@ -63,3 +64,4 @@ add_subdirectory(pmd)
 add_subdirectory(openmpt)
 add_subdirectory(vgm)
 add_subdirectory(milkdrop3)
+add_subdirectory(ffmpeg)

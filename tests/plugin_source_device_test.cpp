@@ -9,6 +9,7 @@
 #include "video/d3d11_device.hpp"
 
 #include "support/check.hpp"
+#include "support/device_host.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 
@@ -26,29 +27,7 @@ namespace {
 
 std::filesystem::path plugin_folder;
 
-// Stands in for the player, and only hands out a device the test chooses
-struct device_host final : source_host {
-	std::mutex mutex;
-	ComPtr<ID3D11Device> device;
-
-	void set_device(ComPtr<ID3D11Device> d) {
-		std::lock_guard lock(mutex);
-		device = std::move(d);
-	}
-
-	ID3D11Device* wait_for_device(const session&) override {
-		std::lock_guard lock(mutex);
-		return device.Get();
-	}
-	bool hardware_decoding() const override { return true; }
-	bool repeat() const override { return false; }
-	void audio_started(session&) override {}
-	double audio_frame_seconds() const override { return 0; }
-	void flush_audio_output() override {}
-	void notify() override {}
-	void wake_presenter() override {}
-	void request_seek(session&, double, seek_mode) override {}
-};
+using test::device_host;
 
 ComPtr<ID3D11Device> new_device() {
 	ComPtr<ID3D11Device> device;
@@ -57,11 +36,13 @@ ComPtr<ID3D11Device> new_device() {
 	return device;
 }
 
+// The device of a frame on the GPU, which for a plugin's frame is the device of its texture
 ID3D11Device* frame_device(const AVFrame* frame) {
-	if (frame->format != AV_PIX_FMT_D3D11 || !frame->hw_frames_ctx)
+	if (frame->format != AV_PIX_FMT_D3D11 || frame->hw_frames_ctx)
 		return nullptr;
-	auto* frames = reinterpret_cast<const AVHWFramesContext*>(frame->hw_frames_ctx->data);
-	return static_cast<const AVD3D11VADeviceContext*>(frames->device_ctx->hwctx)->device;
+	ComPtr<ID3D11Device> device;
+	reinterpret_cast<ID3D11Texture2D*>(frame->data[0])->GetDevice(&device);
+	return device.Get(); // the texture keeps its device
 }
 
 // A file of the test plugin, playing in its process, read on a thread of its own

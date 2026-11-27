@@ -531,16 +531,19 @@ playback_statistics player::statistics() const {
 	st.video_stream = s->video_stream;
 	st.audio_stream = s->audio_stream;
 	st.gpu_decoding = s->stats.gpu_decoding;
-	if (const char* name = av_get_pix_fmt_name(AVPixelFormat(s->stats.video_format.load())))
-		st.video_format = name;
+	st.video_format = s->stats.video_format_name();
+	if (st.video_format.empty()) {
+		if (const char* name = av_get_pix_fmt_name(AVPixelFormat(s->stats.video_format.load())))
+			st.video_format = name;
+	}
 	if (st.audio_stream >= 0)
 		st.output = m_audio->playing_format();
 
 	st.bytes_read = s->stats.bytes_read;
 	st.read_rate = s->stats.read_rate;
-	st.video_decoded = s->stats.video_decoded;
+	st.video_decoded = s->stats.video_decoded + s->stats.video_skipped_by_source;
 	st.video_shown = s->stats.video_shown;
-	st.video_skipped = s->stats.video_skipped;
+	st.video_skipped = s->stats.video_skipped + s->stats.video_skipped_by_source;
 	st.audio_decoded = s->stats.audio_decoded;
 	st.audio_gaps = s->stats.audio_gaps;
 	return st;

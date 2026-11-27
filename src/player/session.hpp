@@ -80,12 +80,29 @@ struct session_statistics {
 	std::atomic<int64_t> video_decoded = 0;
 	std::atomic<int64_t> video_shown = 0;
 	std::atomic<int64_t> video_skipped = 0;
+	std::atomic<int64_t> video_skipped_by_source = 0; // frames a plugin decoded and dropped, beside those the player skips
 	std::atomic<int64_t> audio_decoded = 0;
 	std::atomic<int64_t> audio_gaps = 0;
 
 	// Of the last decoded video frame. On the GPU, the format is that of the GPU surface's pixels.
 	std::atomic<int> video_format = AV_PIX_FMT_NONE;
 	std::atomic<bool> gpu_decoding = false;
+
+	// The name of the format, from a source that gives a name instead of an FFmpeg format. It takes the
+	// place of video_format while it isn't empty.
+	void set_video_format_name(std::string name) {
+		std::lock_guard lock(m_format_name_mutex);
+		m_video_format_name = std::move(name);
+	}
+
+	std::string video_format_name() const {
+		std::lock_guard lock(m_format_name_mutex);
+		return m_video_format_name;
+	}
+
+private:
+	mutable std::mutex m_format_name_mutex;
+	std::string m_video_format_name;
 };
 
 // Everything about one opened file. The session lives from player::open() to player::close(). The
