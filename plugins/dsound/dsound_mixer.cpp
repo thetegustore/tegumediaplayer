@@ -128,12 +128,16 @@ size_t mixer::add_sound(std::span<const uint8_t> bytes, sample_format format, in
 }
 
 void mixer::play(size_t sound, bool loop) {
-	m_sounds[sound].want_playing = true;
-	m_sounds[sound].want_looping = loop;
+	sound_state& s = m_sounds[sound];
+	if (m_settings.loop_bug && s.want_playing && !s.started)
+		return;
+	s.want_playing = true;
+	s.want_looping = loop;
 }
 
 void mixer::stop(size_t sound) {
 	m_sounds[sound].want_playing = false;
+	m_sounds[sound].started = false;
 }
 
 void mixer::set_position(size_t sound, size_t frame) {
@@ -288,7 +292,7 @@ void mixer::resample_pass(sound_state& s, float* out, int frames, interpolation_
 	} else if (s.cursor + size_t(count) < s.frames) {
 		s.cursor += size_t(count);
 	} else {
-		s.playing = s.want_playing = false;
+		s.playing = s.want_playing = s.started = false;
 		s.cursor = 0;
 	}
 }
@@ -383,6 +387,7 @@ void mixer::mix_pass(int frames) {
 	bool accumulate = false;
 	for (size_t i : m_order) {
 		sound_state& s = m_sounds[i];
+		s.started = true;
 		resample(s, voice, frames);
 		apply_gains(s, voice, frames, accumulate);
 		accumulate = true;

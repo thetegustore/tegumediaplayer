@@ -81,7 +81,7 @@ struct fixture {
 	// frame's number, or -1 when none comes in time.
 	int show_next_frame(double seconds = 4) {
 		for (int i = 0; i < int(seconds * 100); i++) {
-			if (queued_frame* f = s->video_frames.peek()) {
+			if (auto* f = s->video_frames.peek()) {
 				int number = int(std::lround(f->pts * 25));
 				bool current = f->serial == s->video_serial;
 				if (current)
@@ -180,17 +180,17 @@ void gpu_frames_play_through_the_queue_to_the_end() {
 	}
 }
 
-// A plugin's frame points at its texture, and holds no frame pool of FFmpeg's
+// A plugin's frame points at its texture, which it holds locked
 void gpu_frames_are_the_plugins_textures() {
 	fixture f("gpu_nv12");
-	queued_frame* frame = nullptr;
+	queued_frame<video_frame>* frame = nullptr;
 	for (int i = 0; i < 400 && !(frame = f.s->video_frames.peek()); i++)
 		Sleep(10);
-	CHECK(frame && frame->frame->format == AV_PIX_FMT_D3D11 && !frame->frame->hw_frames_ctx && frame->frame->buf[0]);
-	if (!frame)
+	CHECK(frame && frame->frame.format.gpu && frame->frame.texture && frame->frame.texture_lock);
+	if (!frame || !frame->frame.texture)
 		return;
 	Microsoft::WRL::ComPtr<ID3D11Device> device;
-	reinterpret_cast<ID3D11Texture2D*>(frame->frame->data[0])->GetDevice(&device);
+	frame->frame.texture->GetDevice(&device);
 	CHECK(device.Get() == f.r.device());
 }
 
@@ -201,8 +201,8 @@ void frame_info_reaches_the_color_description_of_its_frame() {
 	bool before_change = false, after_change = false;
 	while ((number = f.show_next_frame()) >= 0) {
 		const color_description& color = f.r.frame_color();
-		chroma_transform top_left = chroma_siting(AVCHROMA_LOC_TOPLEFT, 1, 1, {64, 36}, {32, 18});
-		chroma_transform center = chroma_siting(AVCHROMA_LOC_CENTER, 1, 1, {64, 36}, {32, 18});
+		chroma_transform top_left = chroma_siting(h273::chroma_location::top_left, 1, 1, {64, 36}, {32, 18});
+		chroma_transform center = chroma_siting(h273::chroma_location::center, 1, 1, {64, 36}, {32, 18});
 		if (number < 25) {
 			// The content light level, which comes before the mastering display's peak
 			CHECK(color.peak == 1000);
@@ -221,13 +221,21 @@ void frames_without_frame_info_have_no_peak_and_unspecified_siting() {
 	fixture f("i420");
 	CHECK(f.show_next_frame() >= 0);
 	CHECK(f.r.frame_color().peak == 0);
-	CHECK(f.r.frame_chroma() == chroma_siting(AVCHROMA_LOC_UNSPECIFIED, 1, 1, {64, 36}, {32, 18}));
+	CHECK(f.r.frame_chroma() == chroma_siting(h273::chroma_location::unspecified, 1, 1, {64, 36}, {32, 18}));
 }
 
 void rotation_reaches_the_session() {
 	fixture f("rotated");
 	CHECK(f.wait_until_opened());
 	CHECK(f.s->rotation == 1);
+}
+
+// A frame shows at its display size, which pixels twice as wide make twice as wide
+void wide_pixels_show_wider() {
+	fixture f("wide_pixels");
+	CHECK(f.show_next_frame() >= 0);
+	pixel_image wide = f.shown();
+	CHECK(wide.width == 2 * picture_width && wide.height == picture_height);
 }
 
 void a_file_without_rotation_has_none() {
@@ -314,6 +322,7 @@ int wmain(int argc, wchar_t** argv) {
 		{"frame_info_reaches_the_color_description_of_its_frame", frame_info_reaches_the_color_description_of_its_frame},
 		{"frames_without_frame_info_have_no_peak_and_unspecified_siting", frames_without_frame_info_have_no_peak_and_unspecified_siting},
 		{"rotation_reaches_the_session", rotation_reaches_the_session},
+		{"wide_pixels_show_wider", wide_pixels_show_wider},
 		{"a_file_without_rotation_has_none", a_file_without_rotation_has_none},
 		{"a_media_record_with_only_pixel_format_reads", a_media_record_with_only_pixel_format_reads},
 		{"the_video_format_replaces_pixel_format", the_video_format_replaces_pixel_format},

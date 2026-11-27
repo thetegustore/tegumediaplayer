@@ -1,6 +1,8 @@
-// The FFmpeg plugin, which plays the audio and video formats FFmpeg reads. It tries any file, beside
-// the extensions it lists for the open dialog.
+// The FFmpeg plugin, which plays the audio and video formats FFmpeg reads and exports audio to the
+// formats FFmpeg writes. It tries any file, beside the extensions it lists for the open dialog.
 
+#include "ffmpeg/file_encoder.hpp"
+#include "ffmpeg/formats/formats.hpp"
 #include "ffmpeg/media_file.hpp"
 #include "ffmpeg/options.hpp"
 
@@ -64,12 +66,47 @@ const tegu_plugin* get_plugin() {
 	return &plugin;
 }
 
+// An export, with the host that hears of its errors
+struct open_export {
+	const tegu::host* host;
+	std::unique_ptr<file_encoder> encoder;
+};
+
+void* open_encoder(const tegu::host* host, const tegu_export* request) {
+	std::string error;
+	std::unique_ptr<file_encoder> encoder = file_encoder::open(*request, error);
+	if (!encoder) {
+		host->error(error);
+		return nullptr;
+	}
+	return new open_export{host, std::move(encoder)};
+}
+
+int encode(void* state, const float* samples, uint32_t frames) {
+	auto* e = static_cast<open_export*>(state);
+	std::string error;
+	if (e->encoder->encode(samples, frames, error))
+		return TEGU_RESULT_OK;
+	e->host->error(error);
+	return TEGU_RESULT_ERROR;
+}
+
+void close_encoder(void* state) {
+	delete static_cast<open_export*>(state);
+}
+
+const tegu_encoder* get_encoder() {
+	static const tegu_encoder encoder = {open_encoder, encode, close_encoder};
+	return &encoder;
+}
+
 }
 
 }
 
 TEGU_DEFINE_PLUGIN("FFmpeg", "1.0")
 TEGU_PLAYS_ANY_FILE(TEGU_FFMPEG_EXTENSIONS, 0, tegu::ffmpeg_plugin::get_plugin)
+TEGU_ENCODES(tegu::ffmpeg_plugin::get_encoder, tegu::ffmpeg_plugin::encoder_formats)
 
 TEGU_DEFINE_SETTINGS(tegu::ffmpeg_plugin::options,
 	TEGU_TOGGLE(hardware_decoding, "Enable hardware acceleration", true))

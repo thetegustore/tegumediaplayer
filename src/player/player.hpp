@@ -1,6 +1,8 @@
 #pragma once
 
+#include "audio/audio_conversion.hpp"
 #include "audio/audio_output.hpp"
+#include "export/export_format.hpp"
 #include "export/pcm_source.hpp"
 #include "player/media_source.hpp"
 #include "player/seek_mode.hpp"
@@ -140,6 +142,11 @@ public:
 	bool limiter() const { return m_limiter; }
 	void set_limiter(bool on) { m_limiter = on; }
 
+	// How the audio is resampled and mixed into the device's speakers. A change takes effect at once,
+	// and a change of the resampler starts it over.
+	audio_conversion conversion() const { return *m_audio_conversion.load(); }
+	void set_conversion(const audio_conversion& conversion);
+
 	// Plays audio on the device with this endpoint ID, or on the default device for an empty ID or
 	// while the device is missing
 	void set_audio_device(const std::wstring& id);
@@ -173,6 +180,13 @@ public:
 	// audio.
 	using export_source_factory = std::function<std::unique_ptr<pcm_source>(std::string& error)>;
 	export_source_factory export_source() const;
+
+	// The rate and the speakers of the open file's audio, which an export starts from. Zeros without
+	// a file with audio.
+	pcm_source::format export_source_format() const;
+
+	// The formats the usable plugins' encoders write, with the settings the user gave each plugin
+	std::vector<export_format> export_formats() const;
 
 	// All counts are zero until a file has opened.
 	playback_statistics statistics() const;
@@ -251,6 +265,7 @@ private:
 	std::atomic<double> m_speed = 1.0;
 	std::atomic<bool> m_muted = false;
 	std::atomic<bool> m_limiter = true;
+	std::atomic<std::shared_ptr<const audio_conversion>> m_audio_conversion{std::make_shared<const audio_conversion>()};
 
 	// Options the source and the presenter thread take up when they next need them
 	std::mutex m_options_mutex;

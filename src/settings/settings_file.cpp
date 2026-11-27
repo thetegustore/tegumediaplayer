@@ -39,9 +39,32 @@ constexpr enum_name<upscale_filter> upscale_names[] = {
 	{upscale_filter::nearest, "nearest"},
 };
 
+constexpr enum_name<resampler_kind> resampler_names[] = {
+	{resampler_kind::sinc, "sinc"},
+	{resampler_kind::cubic, "cubic"},
+	{resampler_kind::linear, "linear"},
+	{resampler_kind::nearest, "nearest"},
+};
+
 void read_in_range(const json* parent, const char* key, int_range range, int& out) {
 	read_integer(parent, key, out);
 	out = std::clamp(out, range.min, range.max);
+}
+
+// A downmix level, as decibels or "off", from the steps the options offer up to 0 dB
+void read_level(const json* parent, const char* key, double& factor) {
+	auto it = parent ? parent->find(key) : json::const_iterator();
+	if (!parent || it == parent->end())
+		return;
+	if (it->is_string() && it->get<std::string>() == "off")
+		factor = 0;
+	else if (it->is_number())
+		factor = downmix_factor(std::clamp(it->get<double>(), std::ranges::min(downmix_level_steps), 0.0));
+}
+
+// To the half decibel, as the steps the options offer go
+json level_value(double factor) {
+	return factor > 0 ? json(std::round(downmix_decibels(factor) * 2) / 2) : json("off");
 }
 
 }
@@ -88,6 +111,12 @@ settings settings_file::load() {
 	read_in_range(audio, "volume_step", volume_step_range, v.volume_step);
 	read_bool(audio, "remember_volume", v.remember_volume);
 	read_bool(audio, "limiter", v.limiter);
+	read_enum(audio, "resampler", resampler_names, v.conversion.resampler);
+	read_in_range(audio, "filter_length", filter_length_range, v.conversion.zero_crossings);
+	read_level(audio, "center_level", v.conversion.levels.center);
+	read_level(audio, "surround_level", v.conversion.levels.surround);
+	read_level(audio, "height_level", v.conversion.levels.height);
+	read_level(audio, "lfe_level", v.conversion.levels.lfe);
 	read_strings(audio, "languages", v.audio_languages);
 
 	// Remembered handlers map extensions to handler IDs, and entries of other types are left out
@@ -163,6 +192,12 @@ bool settings_file::save(const settings& v) {
 	audio["volume_step"] = v.volume_step;
 	audio["remember_volume"] = v.remember_volume;
 	audio["limiter"] = v.limiter;
+	audio["resampler"] = name_of(resampler_names, v.conversion.resampler);
+	audio["filter_length"] = v.conversion.zero_crossings;
+	audio["center_level"] = level_value(v.conversion.levels.center);
+	audio["surround_level"] = level_value(v.conversion.levels.surround);
+	audio["height_level"] = level_value(v.conversion.levels.height);
+	audio["lfe_level"] = level_value(v.conversion.levels.lfe);
 	audio["languages"] = v.audio_languages;
 
 	json& plugins = object_at(document, "plugins");

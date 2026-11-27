@@ -24,8 +24,7 @@ namespace tegu::ffmpeg_plugin {
 
 // A file the plugin plays. Its functions are those of the plugin interface, which the plugin process
 // calls from one thread. A worker thread of the file's own reads the packets and decodes the video a
-// few frames ahead, as the built-in player's threads do, so audio never waits behind a video frame
-// that takes long to decode. The audio decodes in the calls that ask for it, from the packets the
+// few frames ahead, so audio never waits behind a video frame that takes long to decode. The audio decodes in the calls that ask for it, from the packets the
 // worker read for it.
 //
 // Video decodes on the GPU into the player's NV12 or P010 textures when the device, the setting and
@@ -127,6 +126,7 @@ private:
 	AVStream* m_audio_stream = nullptr;
 	std::unique_ptr<packet_decoder> m_audio;
 	AVChannelLayout m_audio_layout = {};
+	std::vector<tegu_speaker> m_speakers; // of m_audio_layout, which the media of the open points at
 	int m_audio_rate = 0;
 	audio_converter m_converter;
 	av::frame_ptr m_audio_frame{av_frame_alloc()};
@@ -155,7 +155,7 @@ private:
 	double m_nominal_duration = 0;
 	double m_video_next = NAN;   // where the video given so far ends
 	double m_video_resume = NAN; // after reopening the video, frames before this time were given already
-	video_seek_skip m_seek_skip; // after an exact seek
+	video_seek_skip<av::frame_ptr, av::frame_ops> m_seek_skip{av::frame_ptr(av_frame_alloc())}; // after an exact seek
 	bool m_gpu = false;          // the setting the video decoder opened with
 
 	// The worker, and what it shares with the calls. The mutex guards the demuxer and the members

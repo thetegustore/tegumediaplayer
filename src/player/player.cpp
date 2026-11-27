@@ -296,9 +296,9 @@ double player::position() const {
 	if (s->ended && !std::isnan(duration))
 		return duration;
 
-	double t = s->master_time();
+	double t = s->position_time();
 	if (std::isnan(t))
-		t = s->video_clock.get();
+		t = s->video_clock.shown();
 	if (std::isnan(t))
 		return s->last_seek_target;
 	t = s->media_time(t - s->start_time);
@@ -443,6 +443,10 @@ void player::set_speed(double speed) {
 	wake_presenter();
 }
 
+void player::set_conversion(const audio_conversion& conversion) {
+	m_audio_conversion = std::make_shared<const audio_conversion>(conversion);
+}
+
 void player::set_audio_device(const std::wstring& id) {
 	m_audio->set_device(id);
 }
@@ -531,10 +535,6 @@ playback_statistics player::statistics() const {
 	st.audio_stream = s->audio_stream;
 	st.gpu_decoding = s->stats.gpu_decoding;
 	st.video_format = s->stats.video_format_name();
-	if (st.video_format.empty()) {
-		if (const char* name = av_get_pix_fmt_name(AVPixelFormat(s->stats.video_format.load())))
-			st.video_format = name;
-	}
 	if (st.audio_stream >= 0)
 		st.output = m_audio->playing_format();
 

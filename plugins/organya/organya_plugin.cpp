@@ -91,6 +91,7 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 	media->duration = double(s->audio.length()) / dsound::output_rate;
 	media->sample_rate = dsound::output_rate;
 	media->channels = 2;
+	media->speakers = tegu::layouts::stereo.data();
 	media->audio_track_count = 1;
 	describe(*host, *s->data, s->soundbank);
 	return s;
@@ -178,4 +179,6 @@ TEGU_DEFINE_SETTINGS(tegu::organya::options,
 	TEGU_HELP(TEGU_TOGGLE(cs_percussion, "Enable Cave Story drum set", false),
 		"In Cave Story, the drum set is fixed for each track."),
 	TEGU_HELP(TEGU_TOGGLE(no_volume_ramp, "Disable volume ramping", false),
-		"Volume and pan changes jump instead of sliding over 4 ms, which clicks."))
+		"Volume and pan changes jump instead of sliding over 4 ms, which clicks."),
+	TEGU_HELP(TEGU_TOGGLE(no_loop_bug, "Disable DirectSound loop bug", false),
+		"In DirectSound, a note that ends in the same 10 ms as it starts can keep looping."))

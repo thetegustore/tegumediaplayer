@@ -45,10 +45,19 @@ void reads_a_plugins_info() {
 		return;
 	CHECK(p->name == "Tegu test plugin");
 	CHECK(p->version == "1.0");
-	CHECK(p->roles == std::vector<int64_t>{msg::plays_files});
+	CHECK((p->roles == std::vector<int64_t>{msg::plays_files, msg::encodes}));
 	CHECK((p->extensions == std::vector<std::string>{"tegutest", "tgt"}));
 	CHECK(p->priority == 10);
 	CHECK(p->patterns.size() == 1 && p->patterns[0].file_offset == 0 && p->patterns[0].bytes == "TEGUTEST");
+
+	// The formats of its encoder role
+	CHECK(p->encoder_formats.size() == 3);
+	if (!p->encoder_formats.empty()) {
+		const plugin_encoder_format& raw = p->encoder_formats[0];
+		CHECK(raw.id == "teguraw" && raw.name == "Tegu raw" && raw.extension == "tgraw");
+		CHECK(raw.qualities.size() == 1 && raw.qualities[0].kind == msg::bit_depth && raw.qualities[0].value == 32);
+		CHECK(raw.default_quality == 0 && raw.sample_rates.empty() && raw.max_channels == 2 && !raw.holds_tags && !raw.holds_cover);
+	}
 
 	// Its settings, from the same section
 	const std::vector<plugin_setting>& settings = p->settings.settings;

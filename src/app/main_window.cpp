@@ -503,6 +503,7 @@ void main_window::apply_settings() {
 	m_describer->set_plugin_settings(m_settings.plugin_settings);
 	m_describer->set_file_handlers(m_settings.file_handlers);
 	m_player->set_limiter(m_settings.limiter);
+	m_player->set_conversion(m_settings.conversion);
 	m_player->set_audio_device(m_settings.audio_device);
 	m_player->set_audio_buffer(m_settings.audio_buffer / 1000.0);
 	m_player->set_audio_languages(m_settings.audio_languages);
@@ -528,7 +529,7 @@ bool main_window::wants_dark() const {
 menu_state main_window::current_menu_state() const {
 	menu_state st;
 	st.has_media = m_player && m_player->has_media();
-	st.has_audio = m_player && m_player->has_audio();
+	st.has_audio = m_player && m_player->has_audio() && !m_player->export_formats().empty();
 	st.muted = m_player && m_player->muted();
 	st.repeat = m_player ? repeat() : repeat_mode::off;
 	st.shuffle = m_playlist.shuffle();
@@ -1076,8 +1077,10 @@ void main_window::show_export() {
 	export_window::input input;
 	input.source = m_player->export_source();
 	input.source_path = m_player->path();
+	input.source_format = m_player->export_source_format();
+	input.formats = m_player->export_formats();
 	input.choices = m_state.last_export;
-	if (!input.source)
+	if (!input.source || input.formats.empty())
 		return;
 	export_window::callbacks callbacks;
 	callbacks.remember = [this](const export_choices& choices) { m_state.last_export = choices; };

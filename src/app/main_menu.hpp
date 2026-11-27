@@ -15,7 +15,7 @@ namespace tegu {
 // their text, the handlers Open with lists, and the sub-tracks of the open file
 struct menu_state {
 	bool has_media = false;
-	bool has_audio = false; // the open file has audio, which can be exported
+	bool has_audio = false; // the open file has audio, and a plugin's encoder can export it
 	bool muted = false;
 	repeat_mode repeat = repeat_mode::off;
 	bool shuffle = false;

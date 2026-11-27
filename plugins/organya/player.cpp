@@ -47,6 +47,7 @@ player::player(std::shared_ptr<const song> song, const soundbank& bank, const op
 	m_mixer({
 		.high_precision = options.high_precision,
 		.gain_slides = !options.no_volume_ramp,
+		.loop_bug = !options.no_loop_bug,
 		.interpolation = interpolation_modes[std::clamp(options.interpolation, 0, int(std::size(interpolation_modes)) - 1)],
 	}),
 	m_volume_scale(volume_scales[std::clamp(options.volume_levels, 0, int(std::size(volume_scales)) - 1)]),

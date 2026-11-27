@@ -82,7 +82,7 @@ private:
 	// The plugins the player uses that the user didn't turn off
 	std::vector<plugin_description> enabled_plugins() const;
 
-	// The IDs of what Open with lists: the enabled plugins that play files, then FFmpeg
+	// The IDs of what Open with lists: the enabled plugins that play files
 	std::vector<std::string> open_with_handlers() const;
 
 	// The IDs of the enabled visualizers, which the Visualizer menu lists after None

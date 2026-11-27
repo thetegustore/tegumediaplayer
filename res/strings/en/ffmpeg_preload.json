@@ -1,4 +1,0 @@
-{
-	"cant_load": "Tegu Media Player can't load {0}. Put the FFmpeg DLLs it came with next to tegumediaplayer.exe.",
-	"wrong_version": "{0} isn't the FFmpeg version Tegu Media Player was built with. Put the FFmpeg DLLs it came with next to tegumediaplayer.exe."
-}

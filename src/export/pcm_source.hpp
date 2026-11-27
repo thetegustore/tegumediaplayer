@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio/speaker_layout.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -33,7 +35,7 @@ public:
 	struct format {
 		int sample_rate = 0;
 		int channels = 0;
-		uint32_t channel_mask = 0; // speaker positions as in WAVEFORMATEXTENSIBLE, 0 for the default layout of the count
+		speaker_layout speakers; // of each channel
 	};
 
 	virtual ~pcm_source() = default;

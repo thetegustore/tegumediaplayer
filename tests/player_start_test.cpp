@@ -39,12 +39,25 @@ int wmain(int argc, wchar_t** argv) {
 	{
 		player p(hwnd, hwnd, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
 		test::use_ffmpeg_plugin(p);
-		p.set_paused(true);
 		p.open(argv[1], 1.5, test::ffmpeg_plugin_id);
-		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0); i++)
+		for (int i = 0; i < 300 && !p.has_media(); i++)
 			Sleep(10);
+
+		// Paused once it is open, which pausing before the open doesn't do, so the position is read at
+		// rest
+		p.set_paused(true);
 		double position = p.position();
+		for (int i = 0; i < 100; i++) {
+			Sleep(10);
+			double now = p.position();
+			if (now == position)
+				break;
+			position = now;
+		}
+		CHECK(p.paused());
 		CHECK(position >= 1.5 && position < 1.6);
+		if (!(position >= 1.5 && position < 1.6))
+			std::fprintf(stderr, "  the position is %g\n", position);
 	}
 
 	DestroyWindow(hwnd);

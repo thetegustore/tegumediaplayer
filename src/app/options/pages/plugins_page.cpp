@@ -25,12 +25,25 @@ constexpr int version_width = 70;
 constexpr int roles_width = 130;
 constexpr int extension_width = 90;
 
-// What the plugin does, as the Roles column names it
+// What the plugin does, as the Roles column names it. A role of a newer player is left out.
 std::wstring roles_text(const plugin_description& plugin) {
 	namespace s = str::plugins_page;
 	std::wstring text;
 	for (int64_t kind : plugin.roles) {
-		string_id name = kind == msg::plays_files ? s::input_role : kind == msg::visualizer ? s::visualizer_role : s::newer_role;
+		string_id name;
+		switch (kind) {
+		case msg::plays_files:
+			name = s::input_role;
+			break;
+		case msg::visualizer:
+			name = s::visualizer_role;
+			break;
+		case msg::encodes:
+			name = s::encoder_role;
+			break;
+		default:
+			continue;
+		}
 		if (!text.empty())
 			text += ui_string(str::common::list_separator);
 		text += ui_string(name);

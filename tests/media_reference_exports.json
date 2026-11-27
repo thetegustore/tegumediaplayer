@@ -1,0 +1,893 @@
+[
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "wav",
+		"hash": "4551020754644966195",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "aiff",
+		"hash": "4551020754644966195",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "flac",
+		"hash": "4551020754644966195",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "alac",
+		"hash": "4551020754644966195",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "wavpack",
+		"hash": "4551020754644966195",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "mp3",
+		"hash": "6554922227996521703",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "vorbis",
+		"hash": "6756366728608474978",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "opus",
+		"hash": "7636255065928623632",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.adx",
+		"format": "aac",
+		"hash": "6759719511087199440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "wav",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "aiff",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "flac",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "alac",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "wavpack",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "mp3",
+		"hash": "13291790480314999845",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "vorbis",
+		"hash": "7064199199277016966",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "opus",
+		"hash": "15118585822406185911",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.flac",
+		"format": "aac",
+		"hash": "13450954864246542144",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "wav",
+		"hash": "12681692751407599413",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "aiff",
+		"hash": "12681692751407599413",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "flac",
+		"hash": "12681692751407599413",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "alac",
+		"hash": "12681692751407599413",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "wavpack",
+		"hash": "12681692751407599413",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "mp3",
+		"hash": "4738277607752421564",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "vorbis",
+		"hash": "9758238227796193321",
+		"sample_rate": 48000,
+		"samples": 57088,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "opus",
+		"hash": "17689449419006090465",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.ogg",
+		"format": "aac",
+		"hash": "15538934712804229518",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "wav",
+		"hash": "17362713160804670447",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "aiff",
+		"hash": "17362713160804670447",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "flac",
+		"hash": "17362713160804670447",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "alac",
+		"hash": "17362713160804670447",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "wavpack",
+		"hash": "17362713160804670447",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "mp3",
+		"hash": "295290390111234427",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "vorbis",
+		"hash": "11099931366107908776",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "opus",
+		"hash": "9591533041295472657",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.opus",
+		"format": "aac",
+		"hash": "12560521242192375555",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "wav",
+		"hash": "3398758750105196586",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "aiff",
+		"hash": "3398758750105196586",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "flac",
+		"hash": "3398758750105196586",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "alac",
+		"hash": "3398758750105196586",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "wavpack",
+		"hash": "3398758750105196586",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "mp3",
+		"hash": "6927488544889004091",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "vorbis",
+		"hash": "12208274852690023726",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "opus",
+		"hash": "10395759772377386428",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop.wav",
+		"format": "aac",
+		"hash": "5620278035864213971",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "wav",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "aiff",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "flac",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "alac",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "wavpack",
+		"hash": "9539339290498239440",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "mp3",
+		"hash": "13291790480314999845",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "vorbis",
+		"hash": "7064199199277016966",
+		"sample_rate": 48000,
+		"samples": 57344,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "opus",
+		"hash": "15118585822406185911",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 2,
+		"file": "loop_to_end.flac",
+		"format": "aac",
+		"hash": "13450954864246542144",
+		"sample_rate": 48000,
+		"samples": 57600,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "wav",
+		"hash": "16413503636288092442",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "aiff",
+		"hash": "16413503636288092442",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "flac",
+		"hash": "16413503636288092442",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "alac",
+		"hash": "16413503636288092442",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "wavpack",
+		"hash": "16413503636288092442",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "mp3",
+		"hash": "17673565487147367761",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "vorbis",
+		"hash": "15625963263230150138",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "opus",
+		"hash": "9448020334616616561",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "short.mkv",
+		"format": "aac",
+		"hash": "12870071064491729055",
+		"sample_rate": 48000,
+		"samples": 96256,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "wav",
+		"hash": "16805761969280801163",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "aiff",
+		"hash": "16805761969280801163",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "flac",
+		"hash": "16805761969280801163",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "alac",
+		"hash": "16805761969280801163",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "wavpack",
+		"hash": "16805761969280801163",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "mp3",
+		"hash": "11523509730386873312",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "vorbis",
+		"hash": "6378056207634729434",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "opus",
+		"hash": "352317275792563474",
+		"sample_rate": 48000,
+		"samples": 96062,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "small_frames.adx",
+		"format": "aac",
+		"hash": "5337054048107599866",
+		"sample_rate": 22050,
+		"samples": 44128,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "wav",
+		"hash": "13937528263964708720",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "aiff",
+		"hash": "13937528263964708720",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "flac",
+		"hash": "13937528263964708720",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "alac",
+		"hash": "13937528263964708720",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "wavpack",
+		"hash": "13937528263964708720",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "mp3",
+		"hash": "17258312693806971325",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "vorbis",
+		"hash": "5414034734805588068",
+		"sample_rate": 44100,
+		"samples": 21922,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "opus",
+		"hash": "11740729478286654237",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.m4a",
+		"format": "aac",
+		"hash": "96853841224157435",
+		"sample_rate": 44100,
+		"samples": 22050,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "wav",
+		"hash": "13903914807824311639",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "aiff",
+		"hash": "13903914807824311639",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "flac",
+		"hash": "13903914807824311639",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "alac",
+		"hash": "13903914807824311639",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "wavpack",
+		"hash": "13903914807824311639",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "mp3",
+		"hash": "18387904572937257348",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "vorbis",
+		"hash": "12057593574521870089",
+		"sample_rate": 48000,
+		"samples": 23872,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "opus",
+		"hash": "14314859893419002101",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "tagged.opus",
+		"format": "aac",
+		"hash": "17787126297664304350",
+		"sample_rate": 48000,
+		"samples": 24000,
+		"title": "A Title"
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "wav",
+		"hash": "6606032112097984052",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "aiff",
+		"hash": "6606032112097984052",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "flac",
+		"hash": "6606032112097984052",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "alac",
+		"hash": "6606032112097984052",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "wavpack",
+		"hash": "6606032112097984052",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "mp3",
+		"hash": "1692212052573550857",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "vorbis",
+		"hash": "10676690948370573835",
+		"sample_rate": 48000,
+		"samples": 47872,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "opus",
+		"hash": "15722437043091150277",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	},
+	{
+		"channels": 1,
+		"file": "two_tracks.mka",
+		"format": "aac",
+		"hash": "9781384515501185421",
+		"sample_rate": 48000,
+		"samples": 48000,
+		"title": ""
+	}
+]

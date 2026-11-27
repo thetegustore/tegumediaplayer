@@ -73,7 +73,7 @@ void plugin_visualizer::picture_signaled() {
 	m_signaled++;
 }
 
-bool plugin_visualizer::take_picture(AVFrame* frame) {
+bool plugin_visualizer::take_picture(video_frame& frame) {
 	if (!m_reading)
 		return false;
 	shared_ring& slots = *m_reading->slots;
@@ -107,10 +107,13 @@ bool plugin_visualizer::take_picture(AVFrame* frame) {
 	m_signaled--;
 	if (!taken)
 		return false;
-	frame->color_primaries = AVCOL_PRI_BT709;
-	frame->color_trc = AVCOL_TRC_IEC61966_2_1;
-	frame->colorspace = AVCOL_SPC_RGB;
-	frame->color_range = AVCOL_RANGE_JPEG;
+	frame.format = {TEGU_LAYOUT_BGRA, true};
+	frame.pixel_aspect = 1;
+	frame.color = {};
+	frame.color.primaries = h273::primaries::bt709;
+	frame.color.transfer = h273::transfer::srgb;
+	frame.color.matrix = h273::matrix::rgb;
+	frame.color.full_range = true;
 	return true;
 }
 

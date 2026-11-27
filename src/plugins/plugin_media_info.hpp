@@ -1,9 +1,10 @@
 #pragma once
 
+#include "audio/speaker_layout.hpp"
 #include "player/media_info.hpp"
 #include "plugins/plugin_process.hpp"
 #include "plugins/plugin_protocol.hpp"
-#include "plugins/video_format.hpp"
+#include "video/video_format.hpp"
 
 #include <tegu/message.h>
 
@@ -23,12 +24,13 @@ struct plugin_media {
 
 	int sample_rate = 0;
 	int channels = 0;
-	uint32_t channel_mask = 0;
+	speaker_layout speakers; // of each channel, or empty for more than 2 channels the plugin named no speakers for
 	int audio_track_count = 0;
 
 	int width = 0;
 	int height = 0;
 	video_format format; // from the media message's video_format, else its pixel_format
+	double pixel_aspect = 1; // the width of a pixel over its height
 	int rotation = 0;    // clockwise quarter turns, 0 to 3
 	uint8_t color_primaries = 2;
 	uint8_t color_transfer = 2;

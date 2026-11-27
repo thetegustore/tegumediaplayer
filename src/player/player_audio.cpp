@@ -1,4 +1,5 @@
-// Audio output, which resamples decoded audio frames to the device format on the output's thread
+// Audio output, which resamples decoded audio frames and mixes them into the device's speakers on the
+// output's thread
 
 #include "player/player.hpp"
 
@@ -12,79 +13,39 @@ namespace tegu {
 
 namespace {
 
-// The largest rate that swresample starts with for any ratio. At 2^20, it fails to start for ratios
-// without a small common factor.
-constexpr double largest_resampler_rate = 1 << 19;
-
 // Seconds of output that the resampler makes from decoded audio at a time. At a low speed, a whole
 // decoded frame would last for seconds, and a change of speed would wait for it to play out.
 constexpr double longest_resampled = 0.02;
 
-// The rates the resampler converts between, so the input plays at the speed. At other speeds than
-// 1, the ratio is kept as precisely as the resampler's rates allow.
-void resampler_rates(int in_rate, int out_rate, double speed, int& resampler_in, int& resampler_out) {
-	if (speed == 1) {
-		resampler_in = in_rate;
-		resampler_out = out_rate;
-		return;
-	}
-	double ratio = in_rate * speed / out_rate;
-	if (ratio >= 1) {
-		resampler_in = int(largest_resampler_rate);
-		resampler_out = int(std::max(1.0, std::round(largest_resampler_rate / ratio)));
-	} else {
-		resampler_in = int(std::max(1.0, std::round(largest_resampler_rate * ratio)));
-		resampler_out = int(largest_resampler_rate);
-	}
+// The device's speakers, from its channel mask, or the usual layout for its channel count when the
+// mask doesn't name as many
+speaker_layout device_speakers(const audio_output::format& fmt) {
+	speaker_layout speakers = speakers_of_mask(fmt.channel_mask);
+	return speakers.size() == size_t(fmt.channels) ? speakers : usual_layout(fmt.channels);
 }
 
-// Whether the resampler was set up for the frame's format, the output format and the speed
-bool resampler_matches(const audio_output_state& a, const AVFrame* frame, const audio_output::format& fmt, double speed) {
-	return a.swr && a.in_format == frame->format && a.in_rate == frame->sample_rate && av_channel_layout_compare(&a.in_layout, &frame->ch_layout) == 0 && a.out == fmt && a.speed == speed;
+// Mixes what the resampler gave into the buffer for the device and the visualizers' stereo
+void mix_resampled(audio_output_state& a, int in_channels) {
+	size_t frames = a.resampled.size() / size_t(in_channels);
+	a.buffer.resize(frames * size_t(a.out.channels));
+	a.tap_buffer.resize(frames * 2);
+	a.mix->apply(a.resampled.data(), frames, a.buffer.data());
+	a.tap_mix->apply(a.resampled.data(), frames, a.tap_buffer.data());
+	a.count = uint32_t(frames);
+	a.pos = 0;
 }
 
-// Puts the samples the resampler still holds into the buffer, which then plays from the next input
-// time, as each resampled slice plays from the time of its input. Returns whether it held any.
-bool flush_resampler(audio_output_state& a, const audio_output::format& fmt) {
-	int capacity = swr_get_out_samples(a.swr.get(), 0);
-	a.buffer.resize(size_t(std::max(capacity, 0)) * size_t(fmt.channels));
-	auto* dst = reinterpret_cast<uint8_t*>(a.buffer.data());
-	int n = capacity > 0 ? swr_convert(a.swr.get(), &dst, capacity, nullptr, 0) : 0;
-	if (n <= 0)
+// Puts the samples the resampler still holds into the buffer, which then plays from where the
+// resampler stood. Returns whether it held any.
+bool flush_resampler(audio_output_state& a) {
+	int channels = a.resample->channels();
+	double pts = a.next_pts - a.resample->latency() / a.in_rate;
+	a.resampled.clear();
+	a.resample->flush(a.resampled);
+	if (a.resampled.empty())
 		return false;
-	a.count = uint32_t(n);
-	a.pts = a.next_pts;
-	return true;
-}
-
-bool configure_resampler(audio_output_state& a, const AVFrame* frame, const audio_output::format& fmt, double speed) {
-	if (resampler_matches(a, frame, fmt, speed))
-		return true;
-
-	a.swr.reset();
-	AVChannelLayout out_layout = {};
-	if (!fmt.channel_mask || av_channel_layout_from_mask(&out_layout, fmt.channel_mask) < 0 || out_layout.nb_channels != fmt.channels) {
-		av_channel_layout_uninit(&out_layout);
-		av_channel_layout_default(&out_layout, fmt.channels);
-	}
-
-	int resampler_in = 0, resampler_out = 0;
-	resampler_rates(frame->sample_rate, fmt.sample_rate, speed, resampler_in, resampler_out);
-	SwrContext* swr = nullptr;
-	int ret = swr_alloc_set_opts2(&swr, &out_layout, AV_SAMPLE_FMT_FLT, resampler_out, &frame->ch_layout, AVSampleFormat(frame->format), resampler_in, 0, nullptr);
-	av_channel_layout_uninit(&out_layout);
-	if (ret < 0 || swr_init(swr) < 0) {
-		swr_free(&swr);
-		return false;
-	}
-
-	a.swr.reset(swr);
-	a.in_format = frame->format;
-	a.in_rate = frame->sample_rate;
-	av_channel_layout_uninit(&a.in_layout);
-	av_channel_layout_copy(&a.in_layout, &frame->ch_layout);
-	a.out = fmt;
-	a.speed = speed;
+	mix_resampled(a, channels);
+	a.pts = pts;
 	return true;
 }
 
@@ -120,7 +81,7 @@ void player::fill_audio(session& s, float* out, uint32_t frames, const audio_out
 
 		// Visualizers see the audio at the file's own level, whatever the volume
 		if (m_tap)
-			m_tap->write(src, n, uint32_t(channels), uint32_t(fmt.sample_rate), plays_at + written / rate);
+			m_tap->write(a.tap_buffer.data() + a.pos * 2, n, 2, uint32_t(fmt.sample_rate), plays_at + written / rate);
 		a.pos += n;
 		written += n;
 		s.audio_taken_until = a.pts + a.pos * a.speed / rate;
@@ -130,7 +91,7 @@ void player::fill_audio(session& s, float* out, uint32_t frames, const audio_out
 	// seek doesn't count as a gap.
 	if (written < frames) {
 		if (m_tap)
-			m_tap->write(nullptr, frames - written, uint32_t(channels), uint32_t(fmt.sample_rate), plays_at + written / rate);
+			m_tap->write(nullptr, frames - written, 2, uint32_t(fmt.sample_rate), plays_at + written / rate);
 		std::memset(out + written * channels, 0, (frames - written) * channels * sizeof(float));
 		int serial = s.audio_serial;
 		if (a.serial == serial && s.audio_finished != serial)
@@ -140,7 +101,7 @@ void player::fill_audio(session& s, float* out, uint32_t frames, const audio_out
 
 	// The device plays what is ahead of out at the speed it was resampled for
 	if (!std::isnan(first_pts))
-		s.audio_clock.set_at(first_pts - delay * a.speed, first_serial, clock_time());
+		s.audio_clock.set_at(first_pts - delay * a.speed, first_serial, clock_time(), first_pts);
 }
 
 bool player::drain_resampler(session& s, const audio_output::format& fmt) {
@@ -148,9 +109,9 @@ bool player::drain_resampler(session& s, const audio_output::format& fmt) {
 	int serial = s.audio_serial;
 	if (s.audio_finished != serial)
 		return false;
-	if (a.serial == serial && a.swr && !a.resampler_drained) {
+	if (a.serial == serial && a.resample && a.out == fmt && !a.resampler_drained) {
 		a.resampler_drained = true;
-		if (flush_resampler(a, fmt))
+		if (flush_resampler(a))
 			return true;
 	}
 
@@ -164,9 +125,20 @@ bool player::drain_resampler(session& s, const audio_output::format& fmt) {
 bool player::refill_audio(session& s, const audio_output::format& fmt) {
 	audio_output_state& a = s.audio_out;
 	a.pos = a.count = 0;
+	audio_conversion conversion = *m_audio_conversion.load();
+
+	// A device of other speakers, or other levels, takes new mixes. The samples resampled for the old
+	// device's rate start over.
+	if (a.out != fmt || a.conversion != conversion) {
+		if (a.out.sample_rate != fmt.sample_rate || a.conversion.resampler != conversion.resampler || a.conversion.zero_crossings != conversion.zero_crossings)
+			a.resample.reset();
+		a.mix.reset();
+		a.out = fmt;
+		a.conversion = conversion;
+	}
 
 	for (;;) {
-		queued_frame* q = s.audio_frames.peek();
+		auto* q = s.audio_frames.peek();
 		if (!q)
 			return drain_resampler(s, fmt);
 		if (q->serial != s.audio_serial || s.past_end(q->pts)) {
@@ -179,66 +151,69 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.serial = q->serial;
 			a.drop_until = s.drop_before;
 			a.next_pts = NAN;
-			a.swr.reset();
+			a.resample.reset();
 			a.resampler_drained = false;
 		}
 
-		// A resampler for another speed or input format first plays out what the old one holds, or
-		// those samples would be skipped
-		AVFrame* frame = q->frame;
-		double speed = m_speed;
-		if (a.swr && a.out == fmt && !resampler_matches(a, frame, fmt, speed)) {
-			bool held = flush_resampler(a, fmt);
-			a.swr.reset();
+		// A resampler for another input format first plays out what it holds, or those samples would
+		// be skipped. A change of speed takes effect from the next output frame.
+		audio_frame& frame = q->frame;
+		if (a.resample && (a.in_rate != frame.sample_rate || a.resample->channels() != frame.channels)) {
+			bool held = flush_resampler(a);
+			a.resample.reset();
 			if (held)
 				return true;
 		}
 
-		int remaining = frame->nb_samples - q->consumed;
-		if (remaining <= 0 || frame->sample_rate <= 0 || !configure_resampler(a, frame, fmt, speed)) {
+		int remaining = frame.frames() - q->consumed;
+		if (remaining <= 0 || frame.sample_rate <= 0 || s.audio_speakers.size() != size_t(frame.channels)) {
 			s.audio_frames.pop();
 			continue;
 		}
-		double pts = std::isnan(q->pts) ? a.next_pts : q->pts + double(q->consumed) / frame->sample_rate;
+		if (!a.resample) {
+			a.resample = std::make_unique<resampler>(conversion.resampler, frame.channels, conversion.zero_crossings);
+			a.in_rate = frame.sample_rate;
+		}
+		if (!a.mix || a.mix->input_channels() != frame.channels) {
+			speaker_layout stereo = usual_layout(2);
+			a.mix = std::make_unique<channel_mix>(s.audio_speakers, device_speakers(fmt), conversion.levels);
+			a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo, conversion.levels);
+		}
+		a.speed = m_speed;
+		a.resample->set_ratio(double(frame.sample_rate) * a.speed / fmt.sample_rate);
+		double pts = std::isnan(q->pts) ? a.next_pts : q->pts + double(q->consumed) / frame.sample_rate;
 
 		// After an exact seek, start at the target time
 		if (!std::isnan(a.drop_until) && !std::isnan(pts)) {
-			double skip = std::ceil((a.drop_until - pts) * frame->sample_rate);
+			double skip = std::ceil((a.drop_until - pts) * frame.sample_rate);
 			if (skip >= remaining) {
-				a.next_pts = pts + double(remaining) / frame->sample_rate;
+				a.next_pts = pts + double(remaining) / frame.sample_rate;
 				s.audio_frames.pop();
 				continue;
 			}
 			if (skip > 0) {
 				q->consumed += int(skip);
 				remaining -= int(skip);
-				pts += skip / frame->sample_rate;
+				pts += skip / frame.sample_rate;
 			}
 			a.drop_until = NAN;
 		}
 
-		// The next slice of the frame
-		int slice = std::min(remaining, std::max(1, int(std::ceil(longest_resampled * frame->sample_rate * a.speed))));
-		AVSampleFormat format = AVSampleFormat(frame->format);
-		bool planar = av_sample_fmt_is_planar(format);
-		size_t offset = size_t(q->consumed) * size_t(av_get_bytes_per_sample(format)) * size_t(planar ? 1 : frame->ch_layout.nb_channels);
-		a.planes.resize(planar ? size_t(frame->ch_layout.nb_channels) : 1);
-		for (size_t i = 0; i < a.planes.size(); i++)
-			a.planes[i] = frame->extended_data[i] + offset;
-
-		int capacity = swr_get_out_samples(a.swr.get(), slice);
-		a.buffer.resize(size_t(std::max(capacity, 0)) * size_t(fmt.channels));
-		auto* dst = reinterpret_cast<uint8_t*>(a.buffer.data());
-		int n = swr_convert(a.swr.get(), &dst, capacity, a.planes.data(), slice);
+		// The next slice of the frame. Its output plays from where the resampler stood, which is the
+		// input it holds back before the slice.
+		int slice = std::min(remaining, std::max(1, int(std::ceil(longest_resampled * frame.sample_rate * a.speed))));
+		double output_pts = pts - a.resample->latency() / frame.sample_rate;
+		a.resampled.clear();
+		a.resample->process(frame.samples.data() + size_t(q->consumed) * size_t(frame.channels), size_t(slice), a.resampled);
 		q->consumed += slice;
-		a.next_pts = pts + double(slice) / frame->sample_rate;
-		if (q->consumed >= frame->nb_samples)
+		a.next_pts = pts + double(slice) / frame.sample_rate;
+		if (q->consumed >= frame.frames())
 			s.audio_frames.pop();
-		if (n <= 0)
+		if (a.resampled.empty())
 			continue;
 
-		a.count = uint32_t(n);
-		a.pts = pts;
+		mix_resampled(a, frame.channels);
+		a.pts = output_pts;
 		return true;
 	}
 }

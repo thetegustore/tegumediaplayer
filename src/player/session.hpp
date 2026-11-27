@@ -1,12 +1,14 @@
 #pragma once
 
+#include "audio/audio_conversion.hpp"
+#include "audio/audio_frame.hpp"
 #include "audio/peak_limiter.hpp"
-#include "ffmpeg/ffmpeg.hpp"
 #include "player/clock.hpp"
 #include "player/frame_queue.hpp"
 #include "player/media_info.hpp"
 #include "player/media_source.hpp"
 #include "player/player.hpp"
+#include "video/video_frame.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -32,25 +34,23 @@ inline constexpr int audio_queue_requests = 2;
 
 // State of the audio output thread
 struct audio_output_state {
-	audio_output_state() = default;
-	~audio_output_state() { av_channel_layout_uninit(&in_layout); }
-
-	audio_output_state(const audio_output_state&) = delete;
-	audio_output_state& operator=(const audio_output_state&) = delete;
-
-	// The resampler and the formats and speed it was set up for. The buffer plays at that speed.
-	av::swr_ptr swr;
-	int in_format = -1;
+	// The resampler, for the input's rate and channels, and the speed the buffer plays at
+	std::unique_ptr<resampler> resample;
 	int in_rate = 0;
-	AVChannelLayout in_layout = {};
-	audio_output::format out;
 	double speed = 1;
 
-	// Where the resampler reads the next decoded samples, one pointer for each plane
-	std::vector<const uint8_t*> planes;
+	// The mixes of the input's speakers into the device's and into stereo for visualizers, and what
+	// they were made for
+	std::unique_ptr<channel_mix> mix;
+	std::unique_ptr<channel_mix> tap_mix;
+	audio_output::format out;
+	audio_conversion conversion;
 
-	// Resampled samples not yet sent to the device
+	// Resampled samples in the input's channels, then mixed into the device's and into stereo, not
+	// yet sent to the device
+	std::vector<float> resampled;
 	std::vector<float> buffer;
+	std::vector<float> tap_buffer;
 	uint32_t pos = 0;
 	uint32_t count = 0;
 	double pts = NAN; // of buffer[0]
@@ -84,12 +84,9 @@ struct session_statistics {
 	std::atomic<int64_t> audio_decoded = 0;
 	std::atomic<int64_t> audio_gaps = 0;
 
-	// Of the last decoded video frame. On the GPU, the format is that of the GPU surface's pixels.
-	std::atomic<int> video_format = AV_PIX_FMT_NONE;
 	std::atomic<bool> gpu_decoding = false;
 
-	// The name of the format, from a source that gives a name instead of an FFmpeg format. It takes the
-	// place of video_format while it isn't empty.
+	// The name of the decoded video's pixel format, as FFmpeg names its formats
 	void set_video_format_name(std::string name) {
 		std::lock_guard lock(m_format_name_mutex);
 		m_video_format_name = std::move(name);
@@ -126,6 +123,8 @@ struct session {
 	std::atomic<std::shared_ptr<const media_info>> info;
 	std::atomic<bool> has_video = false;
 	std::atomic<bool> has_audio = false;
+	speaker_layout audio_speakers; // of each channel of the audio
+	int audio_sample_rate = 0;     // of the audio as the file has it, in Hz
 	bool video_is_picture = false; // a single picture, such as cover art, rather than moving video
 	int video_stream = -1;         // index in the file of the video that plays, or -1
 	std::atomic<int> audio_stream = -1;
@@ -142,8 +141,8 @@ struct session {
 	std::atomic<int> video_serial = 0;
 	std::atomic<int> audio_serial = 0;
 
-	frame_queue video_frames;
-	frame_queue audio_frames;
+	frame_queue<video_frame> video_frames;
+	frame_queue<audio_frame> audio_frames;
 
 	// The external clock is the master when there is no audio. It follows the video clock.
 	clock video_clock{video_serial};
@@ -151,6 +150,7 @@ struct session {
 	clock external_clock{video_serial};
 
 	double master_time() const { return has_audio ? audio_clock.get() : external_clock.get(); }
+	double position_time() const { return has_audio ? audio_clock.shown() : external_clock.shown(); } // for the user to see
 
 	void set_speed(double speed) {
 		video_clock.set_speed(speed);

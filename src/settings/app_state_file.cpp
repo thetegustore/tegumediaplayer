@@ -87,7 +87,14 @@ app_state app_state_file::load() {
 		export_choices& choices = values.last_export;
 		read_string(exported, "format", choices.format);
 		read_integer(exported, "sample_rate", choices.sample_rate);
-		read_integer(exported, "channels", choices.channels);
+		read_string(exported, "layout", choices.layout);
+
+		// State files from before layouts give a count of 1 or 2 for a mix down
+		if (!exported->contains("layout")) {
+			int channels = 0;
+			read_integer(exported, "channels", channels);
+			choices.layout = channels == 1 ? "mono" : channels == 2 ? "stereo" : "";
+		}
 		std::string folder;
 		read_string(exported, "folder", folder);
 		choices.folder = from_utf8(folder);
@@ -142,7 +149,8 @@ bool app_state_file::save(const app_state& values) {
 	json& exported = object_at(document, "export");
 	exported["format"] = choices.format;
 	exported["sample_rate"] = choices.sample_rate;
-	exported["channels"] = choices.channels;
+	exported["layout"] = choices.layout;
+	exported.erase("channels");
 	exported["folder"] = to_utf8(choices.folder);
 	exported["qualities"] = json(choices.qualities);
 	return m_file.save(std::move(document));

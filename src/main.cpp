@@ -1,6 +1,5 @@
 #include "app/main_window.hpp"
 #include "app/windows_check.hpp"
-#include "ffmpeg/preload.hpp"
 #include "plugins/plugin_host.hpp"
 #include "plugins/plugin_protocol.hpp"
 #include "ui_strings.hpp"
@@ -31,7 +30,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
 		return 1;
 	}
 
-	tegu::ffmpeg_preload preload;
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
 		return 1;
 	INITCOMMONCONTROLSEX controls = {sizeof(controls), ICC_STANDARD_CLASSES};

@@ -3,7 +3,6 @@
 #include "player/audio_frame_merger.hpp"
 #include "player/folder_cover.hpp"
 #include "player/video_seek_skip.hpp"
-#include "plugins/frame_conversion.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "ui_strings.hpp"
 #include "util/utf8.hpp"
@@ -22,30 +21,18 @@ static_assert(player_held_frames >= video_queue_frames + 3);
 
 namespace {
 
-// Puts on the frame what the plugin's frame_info messages said
-void apply_frame_info(const frame_info_slot& info, AVFrame* frame) {
-	frame->chroma_location = AVChromaLocation(info.chroma_location);
-	if (info.has_mastering) {
-		if (AVMasteringDisplayMetadata* m = av_mastering_display_metadata_create_side_data(frame)) {
-			constexpr int64_t precision = 1000000;
-			for (int i = 0; i < 3; i++) {
-				m->display_primaries[i][0] = av_d2q(info.mastering[i * 2], precision);
-				m->display_primaries[i][1] = av_d2q(info.mastering[i * 2 + 1], precision);
-			}
-			m->white_point[0] = av_d2q(info.mastering[6], precision);
-			m->white_point[1] = av_d2q(info.mastering[7], precision);
-			m->min_luminance = av_d2q(info.mastering[8], precision);
-			m->max_luminance = av_d2q(info.mastering[9], precision);
-			m->has_primaries = 1;
-			m->has_luminance = 1;
-		}
-	}
-	if (info.has_content_light) {
-		if (AVContentLightMetadata* light = av_content_light_metadata_create_side_data(frame)) {
-			light->MaxCLL = info.max_cll;
-			light->MaxFALL = info.max_fall;
-		}
-	}
+// What a frame's pixels stand for, from the media message and the plugin's frame_info messages
+video_color frame_color(const plugin_media& media, const frame_info_slot& info) {
+	bool rgb = !media.format.has_chroma();
+	video_color c;
+	c.primaries = h273::primaries(media.color_primaries);
+	c.transfer = h273::transfer(media.color_transfer);
+	c.matrix = rgb ? h273::matrix::rgb : h273::matrix(media.color_matrix);
+	c.full_range = rgb || media.full_range;
+	c.chroma_location = h273::chroma_location(info.chroma_location);
+	c.max_content_light = info.has_content_light ? info.max_cll : 0;
+	c.mastering_luminance = info.has_mastering ? info.mastering[9] : 0;
+	return c;
 }
 
 }
@@ -144,7 +131,6 @@ bool plugin_source::open_file() {
 	m_audio.reset();
 	m_video.reset();
 	m_gpu_frames.reset();
-	m_conversion.reset();
 	m_device = m_host.wait_for_device(s);
 	if (s.abort)
 		return false;
@@ -203,12 +189,9 @@ bool plugin_source::open_file() {
 			fail(std::wstring(ui_string(str::plugin_source::video_textures)));
 			return false;
 		}
-	} else if (media.width > 0) {
-		m_conversion = plan_frame_conversion(media.format);
-		if (!m_conversion) {
-			fail(std::wstring(ui_string(str::plugin_source::video_format)));
-			return false;
-		}
+	} else if (media.width > 0 && (media.format.gpu || !media.format.valid())) {
+		fail(std::wstring(ui_string(str::plugin_source::video_format)));
+		return false;
 	}
 	publish(opened);
 	return true;
@@ -240,7 +223,11 @@ void plugin_source::publish(const opened_payload& opened) {
 	show_audio_track();
 	s.has_audio = has_audio;
 	s.has_video = has_video;
+	s.audio_speakers = media.speakers;
+	s.audio_sample_rate = media.sample_rate;
 	s.rotation = media.rotation;
+	if (has_video)
+		s.stats.set_video_format_name(video_format_name(media.format));
 	s.opened = true;
 	if (has_audio)
 		m_host.audio_started(s);
@@ -428,7 +415,7 @@ void plugin_source::stop_receivers() {
 
 void plugin_source::receive_audio() {
 	session& s = m_session;
-	av::frame_ptr frame(av_frame_alloc());
+	audio_frame frame;
 	audio_frame_merger merger(s.audio_frames, [this] { return m_host.audio_frame_seconds(); });
 	for (;;) {
 		HANDLE handles[] = {m_audio->filled_slots(), m_wake, m_stop};
@@ -458,37 +445,30 @@ void plugin_source::receive_audio() {
 			continue;
 		}
 
-		uint32_t channels = std::min<uint32_t>(slot->channels, uint32_t(m_media.channels));
-		frame->format = AV_SAMPLE_FMT_FLT;
-		frame->sample_rate = int(slot->sample_rate);
-		frame->nb_samples = int(slot->frames);
-		if (!slot->channel_mask || av_channel_layout_from_mask(&frame->ch_layout, slot->channel_mask) < 0 || frame->ch_layout.nb_channels != int(channels)) {
-			av_channel_layout_uninit(&frame->ch_layout);
-			av_channel_layout_default(&frame->ch_layout, int(channels));
-		}
-		bool copied = channels > 0 && av_frame_get_buffer(frame.get(), 0) >= 0;
-		if (copied)
-			std::memcpy(frame->data[0], slot + 1, size_t(slot->frames) * channels * sizeof(float));
+		// The channels of the media's layout, which a slot of another count doesn't have
 		double time = slot->time;
-		m_audio->release();
-		if (!copied) {
-			av_frame_unref(frame.get());
-			continue;
+		bool fits = slot->channels == uint32_t(m_media.channels) && slot->channels > 0;
+		if (fits) {
+			const auto* samples = reinterpret_cast<const float*>(slot + 1);
+			frame.samples.assign(samples, samples + size_t(slot->frames) * slot->channels);
+			frame.sample_rate = int(slot->sample_rate);
+			frame.channels = int(slot->channels);
 		}
+		m_audio->release();
+		if (!fits)
+			continue;
 
 		s.stats.audio_decoded++;
-		if (!merger.put(frame.get(), serial, time))
+		if (!merger.put(frame, serial, time))
 			return;
 	}
 }
 
 void plugin_source::receive_video() {
 	session& s = m_session;
-	const video_format& format = m_media.format;
-	bool rgb = !format.has_chroma();
-	video_layout layout = layout_video(m_media.width, m_media.height, format);
-	av::frame_ptr frame(av_frame_alloc());
-	video_seek_skip seek_skip;
+	video_layout layout = layout_video(m_media.width, m_media.height, m_media.format);
+	video_frame frame;
+	video_seek_skip<video_frame> seek_skip;
 	int serial = -1;
 	for (;;) {
 		HANDLE handles[] = {m_video->filled_slots(), m_wake, m_stop};
@@ -521,37 +501,35 @@ void plugin_source::receive_video() {
 		}
 
 		// A frame on the GPU refers to its texture, which stays locked until the frame goes. A frame in
-		// memory is a copy.
-		bool copied = false;
+		// memory is a copy of the slot's planes.
+		bool copied = true;
 		if (m_gpu_frames) {
-			copied = m_gpu_frames->take(slot->texture, m_media.width, m_media.height, frame.get());
+			copied = m_gpu_frames->take(slot->texture, m_media.width, m_media.height, frame);
 		} else {
-			frame->format = m_conversion->format;
-			frame->width = m_media.width;
-			frame->height = m_media.height;
-			copied = av_frame_get_buffer(frame.get(), 0) >= 0;
-			if (copied)
-				copy_frame_pixels(format, *m_conversion, layout, reinterpret_cast<const uint8_t*>(slot + 1), frame.get());
+			const auto* pixels = reinterpret_cast<const uint8_t*>(slot + 1);
+			frame.pixels.assign(pixels, pixels + layout.size);
+			std::copy_n(layout.offsets, 3, frame.offsets.begin());
+			std::copy_n(layout.strides, 3, frame.strides.begin());
+			frame.width = m_media.width;
+			frame.height = m_media.height;
 		}
-		apply_frame_info(slot->info, frame.get());
-		frame->color_primaries = AVColorPrimaries(m_media.color_primaries);
-		frame->color_trc = AVColorTransferCharacteristic(m_media.color_transfer);
-		frame->colorspace = rgb ? AVCOL_SPC_RGB : AVColorSpace(m_media.color_matrix);
-		frame->color_range = rgb || m_media.full_range ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+		frame.format = m_media.format;
+		frame.pixel_aspect = m_media.pixel_aspect;
+		frame.color = frame_color(m_media, slot->info);
 		double pts = slot->time;
 		double duration = slot->duration;
 		m_video->release();
 		if (!copied) {
-			av_frame_unref(frame.get());
+			frame.clear();
 			continue;
 		}
 
 		s.stats.video_decoded++;
-		s.stats.video_format = m_gpu_frames ? m_gpu_frames->pixel_format() : frame->format;
-		if (seek_skip.skip(frame.get(), pts, duration))
+		if (seek_skip.skip(frame, pts, duration))
 			continue;
-		if (!s.video_frames.put(frame.get(), serial, pts, duration))
+		if (!s.video_frames.put(frame, serial, pts, duration))
 			return;
+		frame.clear(); // what the queue's slot held before
 	}
 }
 

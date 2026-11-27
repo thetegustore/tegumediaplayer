@@ -8,7 +8,8 @@ plugin and try it out.
 - `bin` holds the player, which loads the plugins in `bin\plugins`. The SDK without the player has
   no `bin` folder.
 - `include\tegu\plugin.h` is the plugin interface, with its documentation. It builds on `abi.h`, the
-  functions between the player and a DLL, and `message.h`, the messages they send each other.
+  functions between the player and a DLL, `message.h`, the messages they send each other, and
+  `layouts.h`, the channel layouts the player names.
 - `cmake` holds the CMake package `tegu`.
 - `template` is a small plugin project to start from.
 
@@ -70,11 +71,15 @@ own. One DLL may have several roles.
 - Have settings, with `TEGU_DEFINE_SETTINGS`.
 - Draw pictures with Direct3D 11 from the audio that plays, as a visualizer declared with
   `TEGU_VISUALIZER`.
+- Write the files of formats it names for the player's export, as an encoder declared with
+  `TEGU_ENCODES`.
 
 ## Give a plugin to others
 
 Send the DLL from your release build. Others put it in the `plugins` folder next to their
-`tegumediaplayer.exe`. A plugin DLL must be 64-bit. A plugin built with an older or newer SDK still
+`tegumediaplayer.exe`. A plugin that comes with DLLs of its own goes in a folder of its name in the
+`plugins` folder, such as `plugins\my_plugin\my_plugin.dll`, with those DLLs beside it. A plugin DLL
+must be 64-bit. A plugin built with an older or newer SDK still
 works with the player, which leaves out only what one side doesn't know.
 
 The SDK has the version of the player it comes with. A new minor version only adds to the plugin

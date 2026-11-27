@@ -106,7 +106,7 @@ bool plugin_pcm_source::start(const std::vector<std::string>& settings, const st
 
 	const plugin_media& media = m_messages.media();
 	if (media.channels <= 0 || media.sample_rate <= 0) {
-		m_error = to_utf8(ui_string(str::ffmpeg_pcm_source::no_audio));
+		m_error = to_utf8(ui_string(str::audio_export::no_audio));
 		return false;
 	}
 	DWORD id = m_process.process_id();
@@ -129,7 +129,7 @@ bool plugin_pcm_source::start(const std::vector<std::string>& settings, const st
 		m_process.send(plugin_command::seek, &seek, sizeof(seek));
 	}
 
-	m_format = {media.sample_rate, media.channels, media.channel_mask};
+	m_format = {media.sample_rate, media.channels, media.speakers};
 	m_duration = media.duration >= 0 ? media.duration : NAN;
 	read_metadata(path, sub_track);
 	return true;
@@ -138,7 +138,7 @@ bool plugin_pcm_source::start(const std::vector<std::string>& settings, const st
 void plugin_pcm_source::read_metadata(const std::wstring& path, int sub_track) {
 	media_info info = m_messages.info(path, m_name, sub_track);
 	for (const info_field& tag : info.tags) {
-		std::string key = ascii_lowercase(to_utf8(tag.name));
+		std::string key = tag.key.empty() ? ascii_lowercase(to_utf8(tag.name)) : to_utf8(tag.key);
 		std::string value = to_utf8(tag.value);
 		if (!key.empty() && !value.empty())
 			m_metadata.tags.emplace_back(std::move(key), std::move(value));

@@ -112,7 +112,8 @@ Then from a normal one:
 
 You need Visual Studio 2022 with the C++ workload, CMake 3.25 or newer, and Ninja.
 
-Fetch the newest FFmpeg release build (LGPL, shared DLLs) into `third_party/ffmpeg`:
+The FFmpeg plugin builds with the newest FFmpeg release build (LGPL, shared DLLs). Fetch it into
+`third_party/ffmpeg`:
 
 ```powershell
 .\tools\fetch_ffmpeg.ps1
@@ -131,8 +132,8 @@ The version lives in `version.txt`.
 
 ## Distribution build
 
-The `dist` preset puts an optimized build of the player, the FFmpeg DLLs, the plugins that come with
-the player and the license notices into the `dist` folder. It runs on 64-bit Windows 10 version 1703
+The `dist` preset puts an optimized build of the player, the plugins that come with it and the
+license notices into the `dist` folder. It runs on 64-bit Windows 10 version 1703
 or later and on Windows 11 without installing anything. The build also makes
 `tegumediaplayer-<version>.zip` in the build folder, which holds the same files.
 
@@ -190,17 +191,17 @@ Tegu Media Player and its plugin SDK are under the MIT License, whose text is in
 
 ## License notices
 
-Tegu Media Player uses FFmpeg (https://ffmpeg.org) under the GNU Lesser General Public License
-version 3 or later, whose text ships as `licenses/FFmpeg.txt`. FFmpeg is linked as separate DLLs,
-which you can replace with your own build. The FFmpeg source code is available from
-https://ffmpeg.org/download.html, and the builds the fetch script downloads come from
-https://github.com/BtbN/FFmpeg-Builds.
-
 Tegu Media Player uses JSON for Modern C++ (https://github.com/nlohmann/json) under the MIT
 License, whose text ships as `licenses/nlohmann-json.txt`.
 
 Tegu Media Player uses pugixml (https://pugixml.org) under the MIT License, whose text ships as
 `licenses/pugixml.txt`.
+
+The FFmpeg plugin uses FFmpeg (https://ffmpeg.org) under the GNU Lesser General Public License
+version 3 or later, whose text ships as `licenses/FFmpeg.txt`. FFmpeg is linked as separate DLLs in
+`plugins/ffmpeg`, which you can replace with your own build. The FFmpeg source code is available
+from https://ffmpeg.org/download.html, and the builds the fetch script downloads come from
+https://github.com/BtbN/FFmpeg-Builds.
 
 The OpenMPT plugin uses libopenmpt (https://lib.openmpt.org/libopenmpt/) by the OpenMPT Project
 Developers and Contributors under the BSD 3-Clause License, whose text ships as

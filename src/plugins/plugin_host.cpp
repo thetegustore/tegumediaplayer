@@ -1,5 +1,6 @@
 // The plugin process: it loads one plugin DLL, opens the files the player asks for, and fills the
-// shared rings with their audio and video. A visualizer draws its pictures into a ring of its own.
+// shared rings with their audio and video. A visualizer draws its pictures into a ring of its own,
+// and an encoder reads an export's samples from the player's ring.
 // One worker thread makes every call into the plugin, and sends heartbeats between them.
 
 #include "plugins/plugin_host.hpp"
@@ -20,6 +21,7 @@
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -93,6 +95,7 @@ public:
 	~host() {
 		close_file();
 		close_visualizer();
+		close_encoder();
 		if (m_reader.joinable())
 			m_reader.join();
 		CloseHandle(m_command_event);
@@ -101,7 +104,11 @@ public:
 	// Loads the plugin and exchanges hello messages with it. When it can't play files or has no
 	// visualizer, every open of the one it lacks fails with the reason.
 	void load(const std::wstring& path) {
-		HMODULE module = LoadLibraryW(path.c_str());
+		// The DLLs the plugin depends on load from its own folder first, then from the player's and the
+		// system's. That search takes a full path.
+		std::error_code no_path;
+		std::filesystem::path full = std::filesystem::absolute(path, no_path);
+		HMODULE module = LoadLibraryExW(full.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 		auto load = module ? reinterpret_cast<tegu_load_function>(GetProcAddress(module, TEGU_LOAD_ENTRY_POINT)) : nullptr;
 		m_load_error = to_utf8(ui_string(module ? str::plugin_host::missing_functions : str::plugin_host::cant_load));
 		if (!load)
@@ -131,6 +138,9 @@ public:
 		function(f::open_visualizer, m_functions.open_visualizer);
 		function(f::close_visualizer, m_functions.close_visualizer);
 		function(f::render, m_functions.render);
+		function(f::open_encoder, m_functions.open_encoder);
+		function(f::encode, m_functions.encode);
+		function(f::close_encoder, m_functions.close_encoder);
 		fields.each(f::handles, value_type::integer, [&](const field_view& type) { m_functions.handles.push_back(record_reader::int_of(type).value_or(0)); });
 
 		// The settings' values come as text from the player, and go to the plugin in their own types
@@ -149,10 +159,11 @@ public:
 				last_heartbeat = now;
 			}
 
-			// A wait that returns for a ring's semaphore gives this thread the ring's next free slot
-			HANDLE handles[4] = {m_command_event};
+			// A wait that returns for a ring's semaphore gives this thread the ring's next free slot, or
+			// for an export's ring its next filled one
+			HANDLE handles[5] = {m_command_event};
 			int count = 1;
-			int audio_index = -1, video_index = -1, visual_index = -1;
+			int audio_index = -1, video_index = -1, visual_index = -1, encode_index = -1;
 			if (m_audio && !m_audio_ended) {
 				audio_index = count;
 				handles[count++] = m_audio->free_slots();
@@ -165,6 +176,10 @@ public:
 				visual_index = count;
 				handles[count++] = m_visual_ring->free_slots();
 			}
+			if (m_encoder) {
+				encode_index = count;
+				handles[count++] = m_encode_ring->filled_slots();
+			}
 			DWORD result = WaitForMultipleObjects(DWORD(count), handles, FALSE, heartbeat_ms);
 			if (result == WAIT_OBJECT_0) {
 				if (!run_commands())
@@ -175,6 +190,8 @@ public:
 				fill_video();
 			} else if (visual_index >= 0 && result == WAIT_OBJECT_0 + DWORD(visual_index)) {
 				draw_visual();
+			} else if (encode_index >= 0 && result == WAIT_OBJECT_0 + DWORD(encode_index)) {
+				encode_slot_samples();
 			}
 		}
 	}
@@ -291,6 +308,19 @@ private:
 			case plugin_command::close_visualizer:
 				close_visualizer();
 				break;
+			case plugin_command::encode:
+				if (c.payload.size() >= sizeof(encode_payload)) {
+					encode_payload encode;
+					std::memcpy(&encode, c.payload.data(), sizeof(encode));
+					open_encoder(encode, std::span<const uint8_t>(c.payload).subspan(sizeof(encode)));
+				} else {
+					std::string reason = to_utf8(ui_string(str::plugin_host::unknown_request));
+					write_message(m_to_player, uint32_t(plugin_reply::failed), reason.data(), uint32_t(reason.size()));
+				}
+				break;
+			case plugin_command::close_encoder:
+				close_encoder();
+				break;
 			case plugin_command::quit:
 				return false;
 			}
@@ -335,6 +365,12 @@ private:
 				h.m_opening_media = read_plugin_media(m->fields);
 			if (m->type == msg::error)
 				h.m_opening_error = m->fields.get_text(msg::error_field::text).value_or("");
+		}
+
+		// An encoder's error is the reason its export fails, which goes in the failed reply
+		if (m && m->type == msg::error && target->what == plugin_target::encoder) {
+			h.m_encode_error = m->fields.get_text(msg::error_field::text).value_or("");
+			return;
 		}
 		if (size > max_plugin_message_size)
 			return;
@@ -395,6 +431,10 @@ private:
 		bool gpu = texture_format != DXGI_FORMAT_UNKNOWN;
 		if (has_audio && (media.channels > max_channels || media.sample_rate <= 0)) {
 			fail(to_utf8(ui_string(str::plugin_host::audio_format)));
+			return;
+		}
+		if (has_audio && media.speakers.empty()) {
+			fail(to_utf8(format_ui_string(str::plugin_host::audio_speakers, media.channels)));
 			return;
 		}
 		if (has_video && (media.height <= 0 || (!gpu && layout.size == 0))) {
@@ -591,6 +631,58 @@ private:
 		m_visual_ring->publish();
 	}
 
+	// Opens the encoder for the export the encode message asks for, which reads its samples from the
+	// player's ring
+	void open_encoder(const encode_payload& encode, std::span<const uint8_t> request) {
+		auto fail = [&](const std::string& reason) {
+			close_encoder();
+			write_message(m_to_player, uint32_t(plugin_reply::failed), reason.data(), uint32_t(reason.size()));
+		};
+		close_encoder();
+		if (!m_functions.encodes()) {
+			fail(m_load_error);
+			return;
+		}
+		m_encode_ring = shared_ring::open(shared_name(GetCurrentProcessId(), encode.ring_number, L"encode"), encode.slots, encode.slot_size);
+		if (!m_encode_ring) {
+			fail(to_utf8(ui_string(str::plugin_host::encode_memory)));
+			return;
+		}
+		m_encode_error.clear();
+		m_encoder = m_functions.open_encoder(&m_encoder_target, request.data(), uint32_t(request.size()));
+		if (!m_encoder) {
+			fail(m_encode_error.empty() ? to_utf8(ui_string(str::plugin_host::encoder_cant_start)) : m_encode_error);
+			return;
+		}
+		write_message(m_to_player, uint32_t(plugin_reply::encoding), nullptr, 0);
+	}
+
+	// Encodes the samples of the ring's next filled slot, which this thread owns. The last slot
+	// finishes the file, and the reply says how the export ended.
+	void encode_slot_samples() {
+		const auto* slot = static_cast<const encode_slot*>(m_encode_ring->next_filled());
+		bool end = slot->end != 0;
+		int result = end ? m_functions.encode(m_encoder, nullptr, 0) : m_functions.encode(m_encoder, reinterpret_cast<const float*>(slot + 1), slot->frames);
+		m_encode_ring->release();
+		if (result != TEGU_RESULT_OK) {
+			std::string reason = m_encode_error.empty() ? to_utf8(ui_string(str::plugin_host::encoder_failed)) : m_encode_error;
+			close_encoder();
+			write_message(m_to_player, uint32_t(plugin_reply::failed), reason.data(), uint32_t(reason.size()));
+			return;
+		}
+		if (end) {
+			close_encoder();
+			write_message(m_to_player, uint32_t(plugin_reply::encoded), nullptr, 0);
+		}
+	}
+
+	void close_encoder() {
+		if (m_encoder)
+			m_functions.close_encoder(m_encoder);
+		m_encoder = nullptr;
+		m_encode_ring.reset();
+	}
+
 	// Locks the first texture from the index on that the player doesn't hold, and sets the index to
 	// it. The player lets go of frames out of order, such as the frame on screen while paused, so a
 	// texture the player holds is passed over. Only when it holds them all does this wait for the one
@@ -629,7 +721,6 @@ private:
 		slot->frames = frames;
 		slot->channels = channels;
 		slot->sample_rate = uint32_t(m_media.sample_rate);
-		slot->channel_mask = m_media.channel_mask;
 		slot->time = m_audio_time.place(m_block.time + double(m_block_used) / m_media.sample_rate, double(frames) / m_media.sample_rate, slot->loop);
 		std::memcpy(slot + 1, m_block.samples + size_t(m_block_used) * channels, size_t(frames) * channels * sizeof(float));
 		m_block_used += frames;
@@ -692,11 +783,15 @@ private:
 		tegu_open_function open_visualizer = nullptr;
 		tegu_close_function close_visualizer = nullptr;
 		tegu_render_function render = nullptr;
+		tegu_open_function open_encoder = nullptr;
+		tegu_encode_function encode = nullptr;
+		tegu_close_function close_encoder = nullptr;
 		std::vector<int64_t> handles;
 
 		bool handles_message(msg::type type) const { return message && std::find(handles.begin(), handles.end(), int64_t(type)) != handles.end(); }
 		bool plays_files() const { return open && close && read_audio && read_video && seek; }
 		bool visualizes() const { return open_visualizer && close_visualizer && render; }
+		bool encodes() const { return open_encoder && encode && close_encoder; }
 	};
 
 	// What the plugin's posts are about, which it passes back as their host
@@ -711,6 +806,7 @@ private:
 	std::string m_load_error;
 	post_target m_file_target = {this, plugin_target::file};
 	post_target m_visualizer_target = {this, plugin_target::visualizer};
+	post_target m_encoder_target = {this, plugin_target::encoder};
 
 	// While a file or a visualizer opens, what the plugin posted that this process needs
 	bool m_opening = false;
@@ -750,6 +846,11 @@ private:
 	tegu_audio_block m_block = {};
 	uint32_t m_block_frames = 0; // 0 when a new block is needed
 	uint32_t m_block_used = 0;
+
+	// The open encoder, the ring of its export's samples, and the reason its last call failed
+	void* m_encoder = nullptr;
+	std::unique_ptr<shared_ring> m_encode_ring;
+	std::string m_encode_error;
 
 	// The open visualizer, and the ring and textures it draws into at its size
 	void* m_visualizer = nullptr;

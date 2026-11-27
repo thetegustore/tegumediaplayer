@@ -21,6 +21,26 @@ struct plugin_pattern {
 	std::string bytes;
 };
 
+// A file format a plugin's encoder writes, as its role declares it
+struct plugin_encoder_format {
+	struct quality {
+		msg::quality_kind kind;
+		int value;
+
+		bool operator==(const quality&) const = default;
+	};
+
+	std::string id;
+	std::string name;
+	std::string extension; // without the dot
+	std::vector<quality> qualities;
+	size_t default_quality = 0; // an index into the qualities
+	std::vector<int> sample_rates; // in Hz, empty for any
+	int max_channels = 8;
+	bool holds_tags = false;
+	bool holds_cover = false;
+};
+
 // A plugin DLL, as its info section describes it
 struct plugin_description {
 	std::filesystem::path path;
@@ -37,6 +57,9 @@ struct plugin_description {
 	int priority = 0;
 	std::vector<plugin_pattern> patterns;
 	bool fallback = false; // tries any file, beside the extensions and patterns
+
+	// Of the role that encodes, in the role's order
+	std::vector<plugin_encoder_format> encoder_formats;
 
 	plugin_settings_layout settings; // what the user can set in the options window
 };
@@ -55,7 +78,9 @@ std::optional<plugin_description> parse_plugin_info(std::span<const uint8_t> sec
 // the reason when the file isn't a 64-bit plugin DLL of this version of the interface.
 std::optional<plugin_description> read_plugin(const std::filesystem::path& path, std::string& error);
 
-// The plugins in the folder, the highest priority first. Files that aren't plugins are left out.
+// The plugins in the folder, the highest priority first. A plugin is a DLL in the folder, or a DLL in a
+// folder of the same name in it, such as ffmpeg/ffmpeg.dll, with the DLLs it depends on beside it.
+// Files that aren't plugins are left out.
 std::vector<plugin_description> find_plugins(const std::filesystem::path& folder);
 
 // Whether the plugin claims the file, from its path and the first file_header_size bytes or fewer:

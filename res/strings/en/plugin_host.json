@@ -5,6 +5,7 @@
 	"cant_open_file": "the plugin can't open the file",
 	"no_media": "the plugin didn't say what the file holds",
 	"audio_format": "the plugin's audio has a format the player doesn't take",
+	"audio_speakers": "the plugin doesn't say which speakers its {0} channels of audio are for",
 	"video_format": "the plugin's video has a format the player doesn't take",
 	"video_needs_gpu": "the plugin's video needs a graphics card, and the player has none",
 	"no_audio_or_video": "the file has no audio or video",
@@ -14,5 +15,8 @@
 	"visual_size": "the player asked for pictures of a size the visualizer can't draw",
 	"cant_open_audio": "the player's audio can't be opened",
 	"visualizer_cant_start": "the visualizer can't start",
-	"visualizer_memory": "the shared memory for the visualizer can't be made"
+	"visualizer_memory": "the shared memory for the visualizer can't be made",
+	"encode_memory": "the shared memory for the export can't be opened",
+	"encoder_cant_start": "the encoder can't start",
+	"encoder_failed": "the encoder failed"
 }

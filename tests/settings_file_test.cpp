@@ -92,6 +92,7 @@ void every_setting_loads_back() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
+	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"", "ffmpeg"}, {"xm", "openmpt"}};
@@ -145,6 +146,19 @@ void hardware_decoding_moves_to_the_plugin() {
 	CHECK(settings_file(path).load().plugin_settings["ffmpeg"]["hardware_decoding"] == "1");
 }
 
+// Levels are decibels in the file, as the steps of 6 dB to a halving go, or off
+void downmix_levels_read_as_decibels() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"audio": {"center_level": -6, "surround_level": "off", "height_level": 12, "lfe_level": "loud"}})");
+	downmix_levels levels = settings_file(path).load().conversion.levels;
+	CHECK(levels.center == 0.5);
+	CHECK(levels.surround == 0);
+	CHECK(levels.height == 1); // above 0 dB, brought down to it
+	CHECK(levels.lfe == downmix_levels{}.lfe);
+	CHECK(downmix_factor(-3) == downmix_levels{}.center);
+}
+
 void numbers_out_of_range_come_into_range() {
 	temporary_folder folder;
 	std::filesystem::path path = folder.path / "settings.json";
@@ -176,6 +190,7 @@ int main() {
 		{"repeat_from_older_files_carries_over_once", repeat_from_older_files_carries_over_once},
 		{"the_built_in_ffmpeg_player_becomes_the_plugin", the_built_in_ffmpeg_player_becomes_the_plugin},
 		{"hardware_decoding_moves_to_the_plugin", hardware_decoding_moves_to_the_plugin},
+		{"downmix_levels_read_as_decibels", downmix_levels_read_as_decibels},
 		{"numbers_out_of_range_come_into_range", numbers_out_of_range_come_into_range},
 		{"default_path_is_in_app_data", default_path_is_in_app_data},
 	};

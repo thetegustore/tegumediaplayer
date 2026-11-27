@@ -11,7 +11,7 @@
 	"open_with_column": "Open with",
 	"input_role": "Input",
 	"visualizer_role": "Visualizer",
-	"newer_role": "Newer role",
+	"encoder_role": "Encoder",
 	"without_extension": "Without an extension",
 	"no_plugins": "No plugins are in the plugins folder.",
 	"no_handlers": "Files that more than one handler opens ask each time."

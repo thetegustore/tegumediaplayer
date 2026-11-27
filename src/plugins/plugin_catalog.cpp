@@ -41,6 +41,39 @@ bool read_plays_files(const record_reader& fields, plugin_description& plugin) {
 	return valid;
 }
 
+// Takes the formats of a role that encodes. A format without an ID, an extension or a quality is
+// left out, since the export can't offer it.
+void read_encodes(const record_reader& fields, plugin_description& plugin) {
+	namespace f = msg::encoder_format_field;
+	fields.each(msg::role_field::format, value_type::record, [&](const field_view& field) {
+		std::optional<record_reader> record = record_reader::parse(field.value);
+		if (!record)
+			return;
+		plugin_encoder_format format;
+		format.id = record->get_text(f::id).value_or("");
+		format.name = record->get_text(f::name).value_or(format.id);
+		format.extension = record->get_text(f::extension).value_or("");
+		record->each(f::quality, value_type::record, [&](const field_view& q) {
+			std::optional<record_reader> quality = record_reader::parse(q.value);
+			std::optional<int64_t> kind = quality ? quality->get_int(msg::quality_field::kind) : std::nullopt;
+			std::optional<int64_t> value = quality ? quality->get_int(msg::quality_field::value) : std::nullopt;
+			if (kind && value && *kind >= msg::bit_depth && *kind <= msg::lame_vbr)
+				format.qualities.push_back({msg::quality_kind(*kind), int(std::clamp<int64_t>(*value, INT32_MIN, INT32_MAX))});
+		});
+		format.default_quality = size_t(std::clamp<int64_t>(record->get_int(f::default_quality).value_or(0), 0, std::max<int64_t>(int64_t(format.qualities.size()) - 1, 0)));
+		record->each(f::sample_rate, value_type::integer, [&](const field_view& rate) {
+			int64_t hz = record_reader::int_of(rate).value_or(0);
+			if (hz > 0 && hz <= 1'000'000)
+				format.sample_rates.push_back(int(hz));
+		});
+		format.max_channels = int(std::clamp<int64_t>(record->get_int(f::max_channels).value_or(8), 1, 64));
+		format.holds_tags = record->get_bool(f::holds_tags).value_or(false);
+		format.holds_cover = record->get_bool(f::holds_cover).value_or(false);
+		if (!format.id.empty() && !format.extension.empty() && !format.qualities.empty())
+			plugin.encoder_formats.push_back(std::move(format));
+	});
+}
+
 }
 
 std::optional<plugin_description> parse_plugin_info(std::span<const uint8_t> section, std::string& error) {
@@ -75,6 +108,8 @@ std::optional<plugin_description> parse_plugin_info(std::span<const uint8_t> sec
 				error = to_utf8(ui_string(str::plugin_catalog::pattern_outside_header));
 				return std::nullopt;
 			}
+			if (*kind == msg::encodes)
+				read_encodes(m->fields, plugin);
 			plugin.roles.push_back(*kind);
 			break;
 		}
@@ -133,11 +168,13 @@ std::vector<plugin_description> find_plugins(const std::filesystem::path& folder
 	std::vector<plugin_description> plugins;
 	std::error_code ec;
 	for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
-		std::wstring extension = entry.path().extension().wstring();
-		if (!entry.is_regular_file(ec) || _wcsicmp(extension.c_str(), L".dll") != 0)
+		std::filesystem::path file = entry.path();
+		if (entry.is_directory(ec))
+			file = file / (file.filename().wstring() + L".dll");
+		else if (!entry.is_regular_file(ec) || _wcsicmp(file.extension().c_str(), L".dll") != 0)
 			continue;
 		std::string error;
-		if (std::optional<plugin_description> plugin = read_plugin(entry.path(), error))
+		if (std::optional<plugin_description> plugin = read_plugin(file, error))
 			plugins.push_back(std::move(*plugin));
 	}
 

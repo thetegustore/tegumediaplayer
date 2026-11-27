@@ -2,7 +2,6 @@
 
 #include "player/media_source.hpp"
 #include "player/session.hpp"
-#include "plugins/frame_conversion.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "plugins/plugin_process.hpp"
 #include "plugins/shared_ring.hpp"
@@ -98,7 +97,6 @@ private:
 	std::unique_ptr<shared_ring> m_audio;
 	std::unique_ptr<shared_ring> m_video;
 	std::unique_ptr<shared_video_frames> m_gpu_frames; // for frames on the GPU
-	std::optional<frame_conversion> m_conversion;       // for frames in memory
 	int m_audio_track = 0;
 	bool m_plays_repeat = false;         // the plugin repeats by itself, without a gap
 	bool m_selects_audio_tracks = false; // the plugin switches between its audio tracks

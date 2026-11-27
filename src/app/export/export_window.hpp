@@ -7,7 +7,9 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <windows.h>
@@ -21,9 +23,11 @@ namespace tegu {
 class export_window {
 public:
 	struct input {
-		export_job::source_factory source; // opens the audio to export
-		std::wstring source_path;          // of the file, which an export must not replace
-		export_choices choices;            // the last ones, which the window shows again
+		export_job::source_factory source;  // opens the audio to export
+		std::wstring source_path;           // of the file, which an export must not replace
+		pcm_source::format source_format;   // of the audio, which the lists name for the source's choice
+		std::vector<export_format> formats; // that the plugins' encoders write, at least one
+		export_choices choices;             // the last ones, which the window shows again
 	};
 
 	struct callbacks {
@@ -81,6 +85,8 @@ private:
 	void update_fonts();
 	void layout();
 	export_choices shown_choices() const;
+	std::optional<int> shown_rate() const; // from the rate box, nothing for text that isn't a rate
+	std::string shown_layout() const;
 
 	HINSTANCE m_instance = nullptr;
 	HWND m_hwnd = nullptr;
@@ -99,7 +105,7 @@ private:
 
 	std::string m_listed_format; // the ID of the format the lists hold the choices of
 	std::vector<int> m_rates;    // the sample rate of each item of the list, 0 for the source's
-	std::vector<int> m_channel_counts;
+	std::vector<std::string_view> m_layouts; // the name in tegu/layouts.h of each item's layout, empty for the source's
 
 	input m_input;
 	callbacks m_cb;

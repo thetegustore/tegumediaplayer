@@ -8,8 +8,9 @@
 
 namespace tegu {
 
-// The start and the end of a file's audio, decoded on their own, to compare with what the player
-// played across a loop. Samples are interleaved.
+// The start and the end of a file's audio, decoded on their own by the FFmpeg plugin in a process
+// that runs this program, to compare with what the player played across a loop. Samples are
+// interleaved.
 struct reference_audio {
 	audio_output::format format; // of the stream the player picks, without resampling
 	std::vector<float> head;     // the first seconds

@@ -36,6 +36,10 @@ struct mixer_settings {
 	// clicks.
 	bool gain_slides = true;
 
+	// A Play call on a sound that Play started and that hasn't mixed a pass yet keeps whether the
+	// sound loops, as in DirectSound. Without the bug the latest call decides.
+	bool loop_bug = true;
+
 	interpolation_mode interpolation = interpolation_mode::lagrange;
 };
 
@@ -62,7 +66,7 @@ public:
 	size_t add_sound(std::span<const uint8_t> bytes, sample_format format, int channels, uint32_t sample_rate);
 
 	// IDirectSoundBuffer::Play and Stop. Play on a sound that is playing only changes whether it
-	// loops.
+	// loops, and with the loop bug not before the sound has mixed.
 	void play(size_t sound, bool loop);
 	void stop(size_t sound);
 
@@ -96,6 +100,7 @@ private:
 		// What the calls ask for, which the next pass takes up
 		bool want_playing = false;
 		bool want_looping = false;
+		bool started = false; // the sound has mixed since Play started it
 		bool want_position = false;
 		size_t want_position_to = 0;
 		float ratio = 0; // output rate / frequency, in float as DirectSound computes it

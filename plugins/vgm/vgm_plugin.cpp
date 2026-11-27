@@ -41,6 +41,7 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 	media->duration = s->audio.duration();
 	media->sample_rate = int(s->audio.sample_rate());
 	media->channels = 2;
+	media->speakers = tegu::layouts::stereo.data();
 	media->audio_track_count = 1;
 
 	// What the media information window shows

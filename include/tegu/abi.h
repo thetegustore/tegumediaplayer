@@ -67,6 +67,53 @@ typedef struct tegu_video_format {
 	uint32_t chroma_shift_y;
 } tegu_video_format;
 
+// The speaker a channel of audio is for. The first 18 are the speaker bits of a WAVEFORMATEXTENSIBLE
+// channel mask in bit order, so TEGU_SPEAKER_FRONT_LEFT is SPEAKER_FRONT_LEFT, bit 0. The numbers
+// are those of FFmpeg's AVChannel.
+//
+// Downmix left and right carry stereo with surround matrix-encoded into it, such as Dolby Surround.
+// Binaural left and right are already rendered for headphones. The player leaves a channel of
+// unknown position silent.
+typedef enum tegu_speaker {
+	TEGU_SPEAKER_FRONT_LEFT = 0,
+	TEGU_SPEAKER_FRONT_RIGHT = 1,
+	TEGU_SPEAKER_FRONT_CENTER = 2,
+	TEGU_SPEAKER_LOW_FREQUENCY = 3,
+	TEGU_SPEAKER_BACK_LEFT = 4,
+	TEGU_SPEAKER_BACK_RIGHT = 5,
+	TEGU_SPEAKER_FRONT_LEFT_OF_CENTER = 6,
+	TEGU_SPEAKER_FRONT_RIGHT_OF_CENTER = 7,
+	TEGU_SPEAKER_BACK_CENTER = 8,
+	TEGU_SPEAKER_SIDE_LEFT = 9,
+	TEGU_SPEAKER_SIDE_RIGHT = 10,
+	TEGU_SPEAKER_TOP_CENTER = 11,
+	TEGU_SPEAKER_TOP_FRONT_LEFT = 12,
+	TEGU_SPEAKER_TOP_FRONT_CENTER = 13,
+	TEGU_SPEAKER_TOP_FRONT_RIGHT = 14,
+	TEGU_SPEAKER_TOP_BACK_LEFT = 15,
+	TEGU_SPEAKER_TOP_BACK_CENTER = 16,
+	TEGU_SPEAKER_TOP_BACK_RIGHT = 17,
+	TEGU_SPEAKER_DOWNMIX_LEFT = 29,
+	TEGU_SPEAKER_DOWNMIX_RIGHT = 30,
+	TEGU_SPEAKER_WIDE_LEFT = 31,
+	TEGU_SPEAKER_WIDE_RIGHT = 32,
+	TEGU_SPEAKER_SURROUND_DIRECT_LEFT = 33,
+	TEGU_SPEAKER_SURROUND_DIRECT_RIGHT = 34,
+	TEGU_SPEAKER_LOW_FREQUENCY_2 = 35,
+	TEGU_SPEAKER_TOP_SIDE_LEFT = 36,
+	TEGU_SPEAKER_TOP_SIDE_RIGHT = 37,
+	TEGU_SPEAKER_BOTTOM_FRONT_CENTER = 38,
+	TEGU_SPEAKER_BOTTOM_FRONT_LEFT = 39,
+	TEGU_SPEAKER_BOTTOM_FRONT_RIGHT = 40,
+	TEGU_SPEAKER_SIDE_SURROUND_LEFT = 41,
+	TEGU_SPEAKER_SIDE_SURROUND_RIGHT = 42,
+	TEGU_SPEAKER_TOP_SURROUND_LEFT = 43,
+	TEGU_SPEAKER_TOP_SURROUND_RIGHT = 44,
+	TEGU_SPEAKER_BINAURAL_LEFT = 61,
+	TEGU_SPEAKER_BINAURAL_RIGHT = 62,
+	TEGU_SPEAKER_UNKNOWN = 0x300,
+} tegu_speaker;
+
 // Samples that play from the time on. The samples stay valid until the plugin's next call.
 typedef struct tegu_audio_block {
 	const float* samples; // interleaved
@@ -139,6 +186,11 @@ typedef int (*tegu_seek_function)(void* file, double seconds);
 // Draws the frame into its texture before it returns. Returns TEGU_RESULT_OK, or TEGU_RESULT_ERROR
 // when the visualizer can't draw any more, which closes it.
 typedef int (*tegu_render_function)(void* visualizer, const tegu_visualizer_frame* frame);
+
+// Encodes the interleaved samples of an export the encoder's open function opened. With no frames,
+// the audio has ended, and the encoder writes what it holds and finishes the file. Returns
+// TEGU_RESULT_OK, or TEGU_RESULT_ERROR after posting an error message.
+typedef int (*tegu_encode_function)(void* encoder, const float* samples, uint32_t frames);
 
 // A message from the player to an open file or visualizer, or with a null state to the plugin as a
 // whole

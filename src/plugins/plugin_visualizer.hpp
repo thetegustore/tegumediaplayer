@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ffmpeg/ffmpeg.hpp"
 #include "plugins/plugin_process.hpp"
 #include "plugins/plugin_protocol.hpp"
 #include "plugins/shared_ring.hpp"
@@ -58,7 +57,7 @@ public:
 
 	// For the presenter thread: copies the newest picture that waits into a GPU frame on the device of
 	// show(), and drops older ones. Returns false when none waits or the copy failed.
-	bool take_picture(AVFrame* frame);
+	bool take_picture(video_frame& frame);
 
 	// Whether the visualizer failed, crashed or hung since it was last shown, and shows nothing. The
 	// reason is for people to read.

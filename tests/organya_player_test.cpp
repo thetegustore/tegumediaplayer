@@ -255,6 +255,18 @@ void no_volume_ramp_changes_volumes_at_once() {
 	CHECK(a != b);
 }
 
+// A note of one 1 ms step at step 1 starts and ends between the first two passes, so DirectSound's
+// loop bug keeps it looping to the end of the song
+void a_note_that_ends_before_its_first_pass_loops_on() {
+	test::org_file file = one_note(1, 40, 1);
+	file.step_ms = 1;
+	file.repeat_end = 100;
+	player bugged = make_player(file);
+	player fixed = make_player(file, {.no_loop_bug = true});
+	CHECK(peak(render(bugged, 4800), 4000, 4800) > 0.1f);
+	CHECK(peak(render(fixed, 4800), 4000, 4800) == 0);
+}
+
 }
 
 int main() {
@@ -276,6 +288,7 @@ int main() {
 		{"cs_volume_bug_ignores_the_last_volume_change", cs_volume_bug_ignores_the_last_volume_change},
 		{"cs_percussion_plays_cave_storys_drums", cs_percussion_plays_cave_storys_drums},
 		{"no_volume_ramp_changes_volumes_at_once", no_volume_ramp_changes_volumes_at_once},
+		{"a_note_that_ends_before_its_first_pass_loops_on", a_note_that_ends_before_its_first_pass_loops_on},
 	};
 	return test::run_tests(tests);
 }

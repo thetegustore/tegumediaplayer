@@ -2,12 +2,11 @@
 
 namespace tegu {
 
-chroma_transform chroma_siting(AVChromaLocation location, int log2_subsample_x, int log2_subsample_y, std::array<unsigned, 2> luma_size, std::array<unsigned, 2> chroma_size) {
-	if (location == AVCHROMA_LOC_UNSPECIFIED)
-		location = AVCHROMA_LOC_LEFT;
+chroma_transform chroma_siting(h273::chroma_location location, int log2_subsample_x, int log2_subsample_y, std::array<unsigned, 2> luma_size, std::array<unsigned, 2> chroma_size) {
+	if (location == h273::chroma_location::unspecified)
+		location = h273::chroma_location::left;
 	int position[2] = {}; // of the first chroma sample from the first luma sample, in 1/256 luma samples
-	if (av_chroma_location_enum_to_pos(&position[0], &position[1], location) < 0)
-		position[0] = position[1] = 128;
+	h273::chroma_position(location, position[0], position[1]);
 
 	// Chroma sample i sits at luma sample i * step + d. Luma texel j covers coordinates around
 	// (j + 0.5) / luma size, and chroma texel i around (i + 0.5) / chroma size.

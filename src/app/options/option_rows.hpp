@@ -41,6 +41,9 @@ public:
 	// A drop-down list of the names, in order
 	HWND add_choice(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help = nullptr);
 
+	// A drop-down list of the names whose box also takes text the user types
+	HWND add_editable_choice(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help = nullptr);
+
 	// A box for a whole number in the range, with arrows beside it and the unit after it. Returns the
 	// arrows, which number() and set_number() take.
 	HWND add_number(const wchar_t* label, int_range range, const wchar_t* unit);
@@ -88,6 +91,7 @@ private:
 
 	HWND child(const wchar_t* cls, const wchar_t* text, DWORD style, DWORD ex_style = 0);
 	void add_row(row r);
+	HWND add_combo_box(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help, DWORD style);
 
 	// Makes the question mark of the row and adds its tooltip, if there is help text
 	void add_help(row& r, const wchar_t* help);

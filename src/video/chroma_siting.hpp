@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ffmpeg/ffmpeg.hpp"
+#include "video/h273.hpp"
 
 #include <array>
 
@@ -18,6 +18,6 @@ struct chroma_transform {
 // For textures of the given sizes in texels, which may extend past the frame. The chroma texture
 // is subsampled by the given shifts. Subsampled chroma without a location sits left of center, as
 // MPEG-2, H.264 and HEVC place it by default.
-chroma_transform chroma_siting(AVChromaLocation location, int log2_subsample_x, int log2_subsample_y, std::array<unsigned, 2> luma_size, std::array<unsigned, 2> chroma_size);
+chroma_transform chroma_siting(h273::chroma_location location, int log2_subsample_x, int log2_subsample_y, std::array<unsigned, 2> luma_size, std::array<unsigned, 2> chroma_size);
 
 }

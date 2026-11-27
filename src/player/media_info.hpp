@@ -17,6 +17,7 @@ inline constexpr int cover_size = 512;
 struct info_field {
 	std::wstring name;
 	std::wstring value;
+	std::wstring key = {}; // for a tag, the key the file stores it under, when the plugin gives one
 
 	bool operator==(const info_field&) const = default;
 };

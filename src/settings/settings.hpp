@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/audio_conversion.hpp"
 #include "audio/audio_output.hpp"
 #include "plugins/file_handlers.hpp"
 #include "plugins/plugin_settings.hpp"
@@ -46,6 +47,7 @@ inline constexpr int_range volume_step_range = {1, 50};
 inline constexpr int_range audio_buffer_range = {10, 1000};
 inline constexpr int_range sdr_white_range = {80, 500};
 inline constexpr int_range hdr_brightness_range = {10, 200};
+inline constexpr int_range filter_length_range = {resampler::min_zero_crossings, resampler::max_zero_crossings};
 
 // What the user sets in the options window, kept between runs. Each value has its default here, for
 // when the settings file doesn't give one.
@@ -76,6 +78,7 @@ struct settings {
 	int volume_step = 5; // percent
 	bool remember_volume = true; // a run starts at the volume and mute of the last, but no louder than 100%
 	bool limiter = true;
+	audio_conversion conversion; // the resampler and the downmix levels
 	std::vector<std::string> audio_languages; // language tags in order of preference, such as "jpn"
 
 	// Plugins

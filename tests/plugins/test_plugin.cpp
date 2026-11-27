@@ -22,6 +22,16 @@
 //   crash_open  crashes while opening
 //   hang_open   stops responding while opening
 //   crash_play  crashes half a second into the audio
+//   speakers_51 the tone's audio in 5.1 in an order of its own, BR FC LFE FL BL FR, with channel i at
+//               200 + 100 * i Hz
+//   unknown_speaker
+//               the tone's audio as front left, front right and a speaker of unknown position, with the
+//               tone on the last only
+//   unnamed_6ch six channels of the tone without speakers
+//   wide_pixels the tone with pixels twice as wide as they are high
+//
+// It also encodes mono and stereo to three formats: teguraw writes the float samples as they come,
+// tegucrash crashes and tegufail fails at the first samples.
 //
 // Every seek reports the mode the plugin heard of, as the file's "Seek mode" info: "fast", "exact", or
 // "none" when no mode came. The plugin takes no seek mode while the environment variable
@@ -42,8 +52,13 @@
 namespace {
 
 constexpr int sample_rate = 48000;
-constexpr int channels = 2;
+constexpr int max_channels = 6;
 constexpr uint32_t block_frames = 1024;
+
+// The speakers of the modes with other layouts than stereo
+namespace sp = tegu::layouts;
+constexpr tegu_speaker own_51_order[] = {sp::BR, sp::FC, sp::LFE, sp::FL, sp::BL, sp::FR};
+constexpr tegu_speaker with_unknown[] = {sp::FL, sp::FR, TEGU_SPEAKER_UNKNOWN};
 constexpr double length = 2.0;
 constexpr uint32_t width = 64;
 constexpr uint32_t height = 36;
@@ -217,6 +232,7 @@ struct test_file {
 	ID3D11Device* device = nullptr; // for frames on the GPU
 	bool length_corrected = false;
 	int track = 0;
+	int channels = 2;
 	bool repeat = false;
 	const char* seek_mode = "none"; // what the player last said
 	bool statistics_posted = false;
@@ -273,6 +289,8 @@ std::vector<uint8_t> square_bmp(uint8_t red, uint8_t blue) {
 void describe(const tegu::host& host, const std::string& mode, const test_settings& s) {
 	host.info(tegu::msg::file_group, "Format", "Tegu test");
 	host.info(tegu::msg::tag_group, "Title", mode);
+	if (mode == "tone")
+		host.tag("Album artist", "album_artist", "Test Album Artist");
 	host.info(tegu::msg::file_group, "Settings", std::string(s.loud ? "loud" : "quiet") + ", shape " + std::to_string(s.shape) + ", " + s.label + ", " + s.sample_file + ", " + s.sample_folder);
 	if (mode == "details") {
 		host.info(tegu::msg::video_group, 0, "Codec", "Test video");
@@ -315,7 +333,18 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 
 	media->duration = length;
 	media->sample_rate = sample_rate;
-	media->channels = channels;
+	media->channels = 2;
+	media->speakers = sp::stereo.data();
+	if (mode == "speakers_51") {
+		media->channels = 6;
+		media->speakers = own_51_order;
+	} else if (mode == "unknown_speaker") {
+		media->channels = 3;
+		media->speakers = with_unknown;
+	} else if (mode == "unnamed_6ch") {
+		media->channels = 6;
+		media->speakers = nullptr;
+	}
 	media->audio_track_count = 2;
 	if (mode == "songs") {
 		media->sub_track_count = song_count;
@@ -334,6 +363,8 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 			media->color = {1, 1, 1, 0}; // BT.709, limited range
 		if (mode == "rotated")
 			media->rotation = 1;
+		if (mode == "wide_pixels")
+			media->pixel_aspect = 2;
 	}
 	if (mode == "chapters")
 		media->duration = 1.0; // corrected to the real length once the audio passes it
@@ -344,7 +375,8 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 	file->settings = static_cast<const test_settings*>(host->settings());
 	if (gpu)
 		file->device = static_cast<ID3D11Device*>(host->d3d11_device());
-	file->samples.resize(size_t(block_frames) * channels);
+	file->channels = media->channels;
+	file->samples.resize(size_t(block_frames) * max_channels);
 	file->pixels.resize(size_t(width) * height * 4);
 	if (picture_mode || mode == "legacy_i420") {
 		file->has_picture = true;
@@ -384,11 +416,18 @@ int read_audio(void* handle, tegu_audio_block* block) {
 	// 440 Hz on the first track and 660 Hz on the second
 	double frequency = file->track == 0 ? 440 : 660;
 	uint32_t frames = uint32_t(std::min<uint64_t>(block_frames, total - file->audio_frame));
+	int channels = file->channels;
 	for (uint32_t i = 0; i < frames; i++) {
 		double t = double(file->audio_frame + i) / sample_rate;
 		float value = float(0.25 * std::sin(2 * 3.14159265358979 * frequency * t));
-		for (int c = 0; c < channels; c++)
-			file->samples[size_t(i) * channels + size_t(c)] = value;
+		for (int c = 0; c < channels; c++) {
+			float sample = value;
+			if (file->mode == "speakers_51")
+				sample = float(0.25 * std::sin(2 * 3.14159265358979 * (200 + 100 * c) * t));
+			else if (file->mode == "unknown_speaker")
+				sample = c == 2 ? value : 0.0f;
+			file->samples[size_t(i) * channels + size_t(c)] = sample;
+		}
 	}
 	block->samples = file->samples.data();
 	block->frames = frames;
@@ -479,6 +518,62 @@ void set_seek_mode(void* handle, int fast) {
 	static_cast<test_file*>(handle)->seek_mode = fast ? "fast" : "exact";
 }
 
+// The test encoder writes the samples as they come, 32-bit float, to a file of its own format. Its
+// other formats crash or fail at the first samples.
+struct test_export {
+	const tegu::host* host;
+	std::string format;
+	int channels;
+	FILE* file = nullptr;
+};
+
+void* open_encoder(const tegu::host* host, const tegu_export* request) {
+	std::wstring path(size_t(MultiByteToWideChar(CP_UTF8, 0, request->path, -1, nullptr, 0)), L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, request->path, -1, path.data(), int(path.size()));
+	FILE* file = nullptr;
+	if (_wfopen_s(&file, path.c_str(), L"wb") != 0 || !file) {
+		host->error("the test encoder can't write the file");
+		return nullptr;
+	}
+	return new test_export{host, request->format, request->channels, file};
+}
+
+int encode(void* state, const float* samples, uint32_t frames) {
+	auto* e = static_cast<test_export*>(state);
+	if (frames > 0 && e->format == "tegucrash")
+		crash();
+	if (frames > 0 && e->format == "tegufail") {
+		e->host->error("the test encoder says no");
+		return TEGU_RESULT_ERROR;
+	}
+	if (frames == 0) {
+		fclose(e->file);
+		e->file = nullptr;
+		return TEGU_RESULT_OK;
+	}
+	fwrite(samples, sizeof(float), size_t(frames) * size_t(e->channels), e->file);
+	return TEGU_RESULT_OK;
+}
+
+void close_encoder(void* state) {
+	auto* e = static_cast<test_export*>(state);
+	if (e->file)
+		fclose(e->file);
+	delete e;
+}
+
+const tegu_encoder* get_encoder() {
+	static const tegu_encoder encoder = {open_encoder, encode, close_encoder};
+	return &encoder;
+}
+
+constexpr tegu::encoder_quality float_quality[] = {{tegu::msg::bit_depth, 32}};
+constexpr tegu::encoder_format test_formats[] = {
+	{"teguraw", "Tegu raw", "tgraw", float_quality, 0, {}, 2, false, false},
+	{"tegucrash", "Tegu crash", "tgcrash", float_quality, 0, {}, 2, false, false},
+	{"tegufail", "Tegu fail", "tgfail", float_quality, 0, {}, 2, false, false},
+};
+
 const tegu_plugin* get_plugin() {
 	static const tegu_plugin plugin = {open, close, read_audio, read_video, seek, select_audio_track, set_repeat, settings_changed,
 		GetEnvironmentVariableA("TEGU_TEST_NO_SEEK_MODE", nullptr, 0) ? nullptr : set_seek_mode};
@@ -489,6 +584,7 @@ const tegu_plugin* get_plugin() {
 
 TEGU_DEFINE_PLUGIN("Tegu test plugin", "1.0")
 TEGU_PLAYS_FILES("tegutest|tgt", 10, get_plugin, TEGU_PATTERN(0, "TEGUTEST"))
+TEGU_ENCODES(get_encoder, test_formats)
 
 TEGU_DEFINE_SETTINGS(test_settings,
 	TEGU_LABEL("Settings for the tests"),

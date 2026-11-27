@@ -1,6 +1,6 @@
 #pragma once
 
-#include "plugins/video_format.hpp"
+#include "video/video_format.hpp"
 
 #include <tegu/abi.h>
 
@@ -36,6 +36,8 @@ enum class plugin_command : uint32_t {
 	visualize,          // visualize_payload, then the UTF-8 name of the player's audio_tap
 	resize_visualizer,  // visual_size
 	close_visualizer,
+	encode,             // encode_payload, then the encode message, as tegu/message.h encodes it
+	close_encoder,      // stops an export that hasn't ended, such as when the user cancels it
 };
 
 enum class plugin_reply : uint32_t {
@@ -44,13 +46,35 @@ enum class plugin_reply : uint32_t {
 	failed,      // the payload is the UTF-8 reason
 	visualizing, // visualizing_payload
 	message,     // a uint32_t plugin_target, then a message the plugin posted, as tegu/message.h encodes it
+	encoding,    // the encoder opened, and reads the ring
+	encoded,     // the encoder finished the file
 };
 
 // What a message the plugin posted is about
 enum class plugin_target : uint32_t {
 	file,
 	visualizer,
+	encoder,
 };
+
+// An export's samples go to the plugin process through a shared_ring of encode_slots, which the
+// player makes for each export, named for the plugin process with the export's number. A slot holds
+// frames * channels float samples after its header.
+struct encode_payload {
+	uint32_t ring_number;
+	uint32_t slots;
+	uint32_t slot_size;
+	uint32_t padding;
+};
+
+struct encode_slot {
+	uint32_t frames;
+	uint32_t end; // 1 when the audio has ended, with no samples
+	uint32_t padding[2];
+};
+
+// The frames an export slot holds at most
+inline constexpr uint32_t encode_slot_frames = 4096;
 
 struct message_header {
 	uint32_t type;
@@ -139,10 +163,10 @@ struct audio_slot {
 	uint32_t frames;
 	uint32_t channels;
 	uint32_t sample_rate;
-	uint32_t channel_mask;
+	uint32_t padding1;
 	double time;
 	loop_marker loop;
-	double padding;
+	double padding2;
 };
 
 // What the plugin's frame_info messages say, as the frame of a slot carries it. Each slot holds the

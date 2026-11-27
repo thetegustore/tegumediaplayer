@@ -57,6 +57,10 @@ struct options {
 
 	// Volume and pan changes jump instead of sliding over 4 ms, which clicks
 	bool no_volume_ramp = false;
+
+	// A sound plays on with the looping of its latest Play call, even when that call came before the
+	// sound's first 10 ms pass, which DirectSound ignores
+	bool no_loop_bug = false;
 };
 
 // The interpolations, in the order of the setting's choices

@@ -108,7 +108,7 @@ void repeat_loops_without_a_gap() {
 	f.p->set_repeat(true);
 	f.audio->start_recording();
 	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
-	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4)); // the plugin's process starts first
+	CHECK(f.wait_until([&] { return f.p->position() > 0; }, 4)); // the plugin's process starts first
 	Sleep(1700);
 	std::vector<float> heard = f.audio->stop_recording();
 	CHECK(!f.p->ended());

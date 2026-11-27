@@ -96,10 +96,10 @@ void declares_organya_songs() {
 			ids.push_back(s.id);
 	}
 	CHECK(ids == std::vector<std::string>({"soundbank", "high_precision", "interpolation", "volume_levels", "tuning", "note_changes",
-		"volume_bug_1_0", "cs_pizzicato_bug", "cs_volume_bug", "cs_percussion", "no_volume_ramp"}));
+		"volume_bug_1_0", "cs_pizzicato_bug", "cs_volume_bug", "cs_percussion", "no_volume_ramp", "no_loop_bug"}));
 	const std::vector<plugin_setting>& settings = plugin->settings.settings;
-	CHECK(settings.size() == 12);
-	if (settings.size() != 12)
+	CHECK(settings.size() == 13);
+	if (settings.size() != 13)
 		return;
 	CHECK(settings[0].kind == msg::file);
 	CHECK(settings[2].kind == msg::choice && settings[2].choices.size() == 4); // the interpolations

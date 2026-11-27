@@ -11,6 +11,7 @@ add_library(tegu_plugin_util STATIC
 	"${CMAKE_SOURCE_DIR}/src/util/file_bytes.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/number_format.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/picture_bytes.cpp"
+	"${CMAKE_SOURCE_DIR}/src/util/text_compare.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/time_text.cpp"
 	"${CMAKE_SOURCE_DIR}/src/util/utf8.cpp")
 tegu_target_defaults(tegu_plugin_util)
@@ -19,14 +20,19 @@ target_link_libraries(tegu_plugin_util PUBLIC ole32 windowscodecs)
 
 # A plugin DLL with the name, built through the SDK's CMake package from the sources and linked with
 # the libraries, which goes into the plugins folder of the build and of the distribution. The player
-# runs it from its build folder too.
+# runs it from its build folder too. With FOLDER, the DLL goes in a folder of the plugin's name in
+# the plugins folder, where DLLs it depends on can go beside it.
 function(tegu_bundled_plugin name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+	cmake_parse_arguments(PARSE_ARGV 1 arg "FOLDER" "" "SOURCES;LIBRARIES")
 	tegu_add_plugin(${name}_plugin ${arg_SOURCES})
 	tegu_target_defaults(${name}_plugin)
 	target_link_libraries(${name}_plugin PRIVATE ${arg_LIBRARIES})
-	set_target_properties(${name}_plugin PROPERTIES OUTPUT_NAME ${name} RUNTIME_OUTPUT_DIRECTORY "${plugins_output_dir}")
-	install(TARGETS ${name}_plugin RUNTIME DESTINATION ${tegu_player_dir}/plugins)
+	set(folder "")
+	if(arg_FOLDER)
+		set(folder "/${name}")
+	endif()
+	set_target_properties(${name}_plugin PROPERTIES OUTPUT_NAME ${name} RUNTIME_OUTPUT_DIRECTORY "${plugins_output_dir}${folder}")
+	install(TARGETS ${name}_plugin RUNTIME DESTINATION ${tegu_player_dir}/plugins${folder})
 	add_dependencies(tegumediaplayer ${name}_plugin)
 endfunction()
 

@@ -34,15 +34,19 @@ std::filesystem::path plugin_folder;
 // Short, so the tests for a hung plugin end soon
 constexpr plugin_timeouts timeouts = {2000, 1500, 1000};
 
-// A player with the test plugin in a hidden window, and a folder for the files it plays
+// A player with the test plugin in a hidden window, whose audio goes to memory in the format, and a
+// folder for the files it plays
 struct fixture {
 	HWND window = nullptr;
 	test::temporary_folder folder;
+	capture_output* audio = nullptr; // the player's
 	std::unique_ptr<player> p;
 
-	fixture() {
+	explicit fixture(audio_output::format output = {48000, 2, 3}) {
 		window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-		p = std::make_unique<player>(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		auto capture = std::make_unique<capture_output>(output);
+		audio = capture.get();
+		p = std::make_unique<player>(window, window, std::move(capture));
 		wchar_t executable[MAX_PATH] = {};
 		GetModuleFileNameW(nullptr, executable, MAX_PATH);
 		p->set_plugins(find_plugins(plugin_folder), executable, timeouts);
@@ -229,6 +233,73 @@ void a_file_no_plugin_claims_fails_to_open() {
 	f.open(L"tone.tegutest", "tone");
 	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
 	CHECK(f.p->handler() == "tegu_test_plugin");
+}
+
+// A field of the audio stream's in the media information, or empty
+std::wstring audio_field(const std::shared_ptr<const media_info>& info, std::wstring_view name) {
+	if (!info)
+		return {};
+	for (const stream_info& stream : info->streams) {
+		if (stream.kind == ui_string(str::media_info::audio_kind))
+			return field(stream.fields, name);
+	}
+	return {};
+}
+
+// Zero crossings of one channel of the interleaved samples, from the first that sounds, as a tone's
+// frequency at 48 kHz
+double frequency(const std::vector<float>& samples, size_t channels, size_t channel) {
+	int crossings = 0;
+	size_t frames = samples.size() / channels;
+	size_t first = 0;
+	while (first < frames && samples[first * channels + channel] == 0)
+		first++;
+	for (size_t i = first + 1; i < frames; i++) {
+		if ((samples[(i - 1) * channels + channel] < 0) != (samples[i * channels + channel] < 0))
+			crossings++;
+	}
+	return double(crossings) / 2 / (double(frames - std::min(first, frames)) / 48000);
+}
+
+// The plugin gives 5.1 in the order BR FC LFE FL BL FR, with channel i at 200 + 100 * i Hz, and each
+// plays on its own speaker of a 5.1 device, whose channels go FL FR FC LFE BL BR
+void a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker() {
+	fixture f({48000, 6, 0x3f});
+	f.audio->start_recording();
+	f.open(L"surround.tegutest", "speakers_51");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }, 4));
+	Sleep(500);
+	std::vector<float> heard = f.audio->stop_recording();
+	const double expected[6] = {500, 700, 300, 400, 600, 200};
+	for (size_t c = 0; c < 6; c++) {
+		double hz = frequency(heard, 6, c);
+		CHECK(std::fabs(hz - expected[c]) < 30);
+		if (std::fabs(hz - expected[c]) >= 30)
+			std::fprintf(stderr, "  channel %zu plays %g Hz, not %g Hz\n", c, hz, expected[c]);
+	}
+	std::shared_ptr<const media_info> info = f.p->info();
+	CHECK(audio_field(info, ui_string(str::media_info::speakers)) == L"5.1");
+}
+
+// The tone is on the channel of unknown position only, which no speaker plays, and the media
+// information notes the channel
+void a_channel_of_unknown_position_is_silent() {
+	fixture f;
+	f.audio->start_recording();
+	f.open(L"unknown.tegutest", "unknown_speaker");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }, 4));
+	Sleep(300);
+	std::vector<float> heard = f.audio->stop_recording();
+	CHECK(!heard.empty() && std::ranges::all_of(heard, [](float s) { return s == 0; }));
+	std::shared_ptr<const media_info> info = f.p->info();
+	CHECK(audio_field(info, ui_string(str::media_info::silent_channels)) == format_ui_string(str::media_info::no_speaker_position, std::wstring(L"3")));
+}
+
+void more_than_two_channels_without_speakers_fail_to_open() {
+	fixture f;
+	f.open(L"unnamed.tegutest", "unnamed_6ch");
+	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::plugin_host::audio_speakers, 6)); }, 4));
+	CHECK(!f.p->has_media());
 }
 
 void the_users_settings_reach_the_plugin() {
@@ -565,6 +636,9 @@ int wmain(int argc, wchar_t** argv) {
 		{"turning_repeat_off_ends_the_pass_that_plays", turning_repeat_off_ends_the_pass_that_plays},
 		{"a_file_for_a_plugin_the_player_lacks_fails_to_open", a_file_for_a_plugin_the_player_lacks_fails_to_open},
 		{"a_file_no_plugin_claims_fails_to_open", a_file_no_plugin_claims_fails_to_open},
+		{"a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker", a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker},
+		{"a_channel_of_unknown_position_is_silent", a_channel_of_unknown_position_is_silent},
+		{"more_than_two_channels_without_speakers_fail_to_open", more_than_two_channels_without_speakers_fail_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},
 		{"a_plugin_without_values_has_its_defaults", a_plugin_without_values_has_its_defaults},
 		{"a_settings_change_reaches_the_open_file", a_settings_change_reaches_the_open_file},

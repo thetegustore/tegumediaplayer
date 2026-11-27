@@ -1,7 +1,7 @@
 #pragma once
 
-#include "ffmpeg/ffmpeg.hpp"
 #include "math/matrix3.hpp"
+#include "video/video_frame.hpp"
 #include "video/video_options.hpp"
 
 #include <array>
@@ -11,17 +11,15 @@ namespace tegu {
 
 // The colors a frame's R'G'B' values are encoded in
 struct color_description {
-	AVColorTransferCharacteristic transfer = AVCOL_TRC_UNSPECIFIED;
-	AVColorPrimaries primaries = AVCOL_PRI_UNSPECIFIED;
+	h273::transfer transfer = h273::transfer::unspecified;
+	h273::primaries primaries = h273::primaries::unspecified;
 	double peak = 0; // nits of the brightest pixel the stream declares, 0 when it declares none
 
 	bool operator==(const color_description&) const = default;
 };
 
-// The frame's tags, with the peak from its content light level or else its mastering display
-color_description describe_color(const AVFrame* frame);
-
-bool is_hdr(AVColorTransferCharacteristic transfer);
+// The frame's colors, with the peak from its content light level or else its mastering display
+color_description describe_color(const video_color& color);
 
 // What converted frames are encoded for
 struct display_output {
@@ -56,6 +54,6 @@ color_conversion plan_conversion(const color_description& source, const display_
 
 // Row-major matrix from linear RGB in one set of primaries to another, with the white point
 // adapted by the Bradford transform. Unknown primaries give the identity.
-mat3 gamut_matrix(AVColorPrimaries from, AVColorPrimaries to);
+mat3 gamut_matrix(h273::primaries from, h273::primaries to);
 
 }

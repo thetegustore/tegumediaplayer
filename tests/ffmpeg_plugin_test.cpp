@@ -6,12 +6,12 @@
 //   ffmpeg_plugin_test <folder of the test media>
 
 #include "audio/capture_output.hpp"
-#include "export/ffmpeg_pcm_source.hpp"
 #include "export/plugin_pcm_source.hpp"
 #include "player/player.hpp"
 #include "plugins/plugin_host.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/ffmpeg_reference.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 #include "util/png_file.hpp"
@@ -106,19 +106,17 @@ void each_file_decodes_to_the_same_samples() {
 		return;
 	for (const wchar_t* name : test_files) {
 		std::string error;
-		std::unique_ptr<ffmpeg_pcm_source> builtin = ffmpeg_pcm_source::open(media(name), -1, error);
+		std::optional<test::ffmpeg_audio> expected = test::decode_with_ffmpeg(media(name));
 		std::unique_ptr<plugin_pcm_source> plugin = plugin_pcm_source::open(test::executable_path(), plugins.front(), {}, media(name), 0, -1, error);
-		CHECK(builtin && plugin);
-		if (!builtin || !plugin)
+		CHECK(expected && plugin);
+		if (!expected || !plugin)
 			continue;
-		std::optional<everything> expected = read_all(*builtin);
 		std::optional<everything> got = read_all(*plugin);
-		CHECK(expected && got);
-		if (!expected || !got)
+		CHECK(got.has_value());
+		if (!got)
 			continue;
-		CHECK(got->format.sample_rate == expected->format.sample_rate);
-		CHECK(got->format.channels == expected->format.channels);
-		CHECK(got->format.channel_mask == expected->format.channel_mask);
+		CHECK(got->format.sample_rate == expected->sample_rate);
+		CHECK(got->format.speakers == expected->speakers);
 		CHECK(got->samples.size() == expected->samples.size());
 		float worst = 0;
 		for (size_t i = 0; i < std::min(got->samples.size(), expected->samples.size()); i++)
@@ -197,13 +195,11 @@ size_t first_sound(const std::vector<float>& samples) {
 // The file lasts half a second at the output's rate, so the output passes two joins. Each pass plays
 // the same samples as the first, as long as the reference decoder says the file is.
 void repeat_plays_the_same_passes_without_a_gap() {
-	std::string error;
-	std::unique_ptr<ffmpeg_pcm_source> reference = ffmpeg_pcm_source::open(media(L"tagged.opus"), -1, error);
-	std::optional<everything> all = reference ? read_all(*reference) : std::nullopt;
-	CHECK(all && all->format.sample_rate == output_rate && all->format.channels > 0);
-	if (!all || all->format.sample_rate != output_rate || all->format.channels <= 0)
+	std::optional<test::ffmpeg_audio> all = test::decode_with_ffmpeg(media(L"tagged.opus"));
+	CHECK(all && all->sample_rate == output_rate && !all->speakers.empty());
+	if (!all || all->sample_rate != output_rate || all->speakers.empty())
 		return;
-	size_t pass = all->samples.size() / size_t(all->format.channels) * 2; // in the output's stereo samples
+	size_t pass = all->samples.size() / all->speakers.size() * 2; // in the output's stereo samples
 
 	fixture f;
 	f.p->set_repeat(true);
@@ -249,12 +245,8 @@ constexpr float loop_tolerance = 1e-6f;
 
 // The whole file, decoded by the reference decoder
 std::vector<float> reference_samples(const wchar_t* name) {
-	std::string error;
-	std::unique_ptr<ffmpeg_pcm_source> source = ffmpeg_pcm_source::open(media(name), -1, error);
-	CHECK(source != nullptr);
-	if (!source)
-		return {};
-	std::optional<everything> all = read_all(*source);
+	std::optional<test::ffmpeg_audio> all = test::decode_with_ffmpeg(media(name));
+	CHECK(all.has_value());
 	return all ? all->samples : std::vector<float>();
 }
 

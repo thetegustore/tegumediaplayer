@@ -1,75 +1,33 @@
 #pragma once
 
-#include "util/ui_string.hpp"
+#include "plugins/plugin_catalog.hpp"
 
+#include <filesystem>
 #include <span>
 #include <string>
-#include <string_view>
-#include <utility>
 #include <vector>
 
 namespace tegu {
 
-// What a quality choice sets
-enum class quality_kind {
-	bit_depth,   // the depth of each sample, with 32 for 32-bit floating point
-	bit_rate,    // in kilobits per second
-	quality,     // the encoder's own quality scale, where more is better
-	lame_vbr,    // LAME's variable bit rate scale, where less is better
+// A file format the export offers, which a plugin's encoder writes in the plugin's own process
+struct export_format {
+	plugin_description plugin;
+	plugin_encoder_format format;
+	std::vector<std::string> settings;     // the values of the plugin's settings, in the order it declares them
+	std::filesystem::path host_executable; // that the plugin's process runs
 };
 
-struct quality_choice {
-	quality_kind kind;
-	int value;
-};
+// The formats the plugins' encoder roles declare, in the plugins' order. A format ID that an earlier
+// plugin declares stays that plugin's.
+std::vector<export_format> export_formats(std::span<const plugin_description> plugins);
 
-// How to set up the FFmpeg encoder for a quality choice
-struct encoder_setup {
-	std::string encoder; // FFmpeg's name for it
-	int bits = 0;        // of each sample of an encoder for samples of a depth, 32 for floating point
-	int bit_rate = 0;    // in bits per second, 0 for the encoder's own
-	int quality = -1;    // for the encoder's quality scale, -1 for none
-	std::vector<std::pair<std::string, std::string>> options;       // the encoder's own
-	std::vector<std::pair<std::string, std::string>> muxer_options; // the container's own
-};
+// The format's file extension with its dot
+std::wstring file_extension(const plugin_encoder_format& format);
 
-// What a format holds, apart from how it encodes
-struct export_format_info {
-	std::string_view id;           // in the settings file, such as "flac"
-	string_id name;
-	std::wstring_view extension;   // without the dot
-	std::string_view muxer;        // FFmpeg's name for the container
-	std::span<const quality_choice> qualities;
-	size_t default_quality;        // an index into the qualities
-	bool holds_tags;
-	bool holds_cover;
-};
+// The sample rates in Hz the export offers for the format: the usual rates that it takes
+std::vector<int> export_sample_rates(const plugin_encoder_format& format);
 
-// A file format audio exports to. Each format has its own file, and export_formats() lists them.
-class export_format {
-public:
-	explicit export_format(export_format_info info) : m_info(info) {}
-	virtual ~export_format() = default;
-
-	const export_format_info& info() const { return m_info; }
-
-	// How the encoder works for the quality
-	virtual encoder_setup setup(const quality_choice& quality) const = 0;
-
-private:
-	export_format_info m_info;
-};
-
-// All the formats, in the order the export window lists them
-std::span<const export_format* const> export_formats();
-
-// The format with the ID, or null for an ID that is none
-const export_format* find_export_format(std::string_view id);
-
-// The sample rates in Hz, from a list of usual ones, that the format's encoder takes
-std::vector<int> export_sample_rates(const export_format& format);
-
-// The most channels the format's encoder takes
-int export_max_channels(const export_format& format);
+// The rate an export writes: the one asked for, or else the source's, or the nearest the format takes
+int export_sample_rate(const plugin_encoder_format& format, int asked, int source);
 
 }

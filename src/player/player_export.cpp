@@ -13,6 +13,24 @@ bool player::has_audio() const {
 	return s && s->opened && s->has_audio;
 }
 
+std::vector<export_format> player::export_formats() const {
+	std::vector<plugin_description> usable = usable_plugins();
+	std::vector<export_format> formats = tegu::export_formats(usable);
+	for (export_format& format : formats) {
+		auto given = m_plugin_settings.find(plugin_id(format.plugin));
+		format.settings = setting_values(format.plugin.settings.settings, given == m_plugin_settings.end() ? plugin_setting_values() : given->second);
+		format.host_executable = m_plugin_host;
+	}
+	return formats;
+}
+
+pcm_source::format player::export_source_format() const {
+	std::shared_ptr<session> s = current();
+	if (!s || !s->opened || !s->has_audio)
+		return {};
+	return {s->audio_sample_rate, int(s->audio_speakers.size()), s->audio_speakers};
+}
+
 player::export_source_factory player::export_source() const {
 	if (!has_audio())
 		return {};

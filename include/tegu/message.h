@@ -299,6 +299,7 @@ enum type : uint32_t {
 	seek_mode = 19,          // player, before it calls seek: how the seek lands
 	statistics = 20,         // plugin, while it plays: counts of how playback goes
 	frame_info = 21,         // plugin, during read_video: what the frames from this one on carry
+	encode = 22,             // player: what to export, as the encoder's open function's request
 };
 
 namespace hello_field {
@@ -321,6 +322,9 @@ enum : uint16_t {
 	open_visualizer = 8,  // tegu_open_function
 	close_visualizer = 9, // tegu_close_function
 	render = 10,          // tegu_render_function
+	open_encoder = 11,    // tegu_open_function
+	encode = 12,          // tegu_encode_function
+	close_encoder = 13,   // tegu_close_function
 };
 }
 
@@ -335,6 +339,7 @@ enum : uint16_t {
 enum role_kind : int64_t {
 	plays_files = 1, // plays the formats it declares
 	visualizer = 2,  // draws pictures from the audio while a file without video plays
+	encodes = 3,     // writes audio to files of the formats it declares, which the export offers
 };
 
 namespace role_field {
@@ -346,6 +351,39 @@ enum : uint16_t {
 	priority = 3,  // integer, which orders the plugins that claim the same file
 	pattern = 4,   // record of pattern_field, once for each pattern
 	fallback = 5,  // boolean, the plugin tries any file, beside the ones it claims
+
+	// For encodes
+	format = 6, // record of encoder_format_field, once for each format
+};
+}
+
+// A file format an encoder writes
+namespace encoder_format_field {
+enum : uint16_t {
+	id = 1,              // text, the same in every version of the plugin, such as "flac"
+	name = 2,            // text, as the export window shows it, such as "FLAC"
+	extension = 3,       // text, of the files, without the dot
+	quality = 4,         // record of quality_field, once for each quality the user can choose
+	default_quality = 5, // integer, from 0, 0 when missing
+	sample_rate = 6,     // integer, in Hz, once for each rate the format takes, none for any
+	max_channels = 7,    // integer, 8 when missing
+	holds_tags = 8,      // boolean
+	holds_cover = 9,     // boolean
+};
+}
+
+// What a quality choice sets, which the export window names
+enum quality_kind : int64_t {
+	bit_depth = 1, // the depth of each sample, with 32 for 32-bit floating point
+	bit_rate = 2,  // in kilobits per second
+	quality = 3,   // the encoder's own quality scale, where more is better
+	lame_vbr = 4,  // LAME's variable bit rate scale, where less is better
+};
+
+namespace quality_field {
+enum : uint16_t {
+	kind = 1,  // integer, a quality_kind
+	value = 2, // integer
 };
 }
 
@@ -425,7 +463,7 @@ enum : uint16_t {
 	duration = 1,          // number, seconds, missing when unknown
 	sample_rate = 2,       // integer, missing for a file without audio
 	channels = 3,          // integer
-	channel_mask = 4,      // integer, speaker positions as in WAVEFORMATEXTENSIBLE
+	channel_mask = 4,      // integer, speaker positions as in WAVEFORMATEXTENSIBLE, 0 for the usual layout of the channels, read without speaker
 	audio_track_count = 5, // integer
 	width = 6,             // integer, missing for a file without video
 	height = 7,            // integer
@@ -440,6 +478,8 @@ enum : uint16_t {
 	video_format = 16,     // record of video_format_field, in place of pixel_format for players that know it
 	audio_track = 17,      // integer, the audio track that plays from the open, from 0, which is the one when missing
 	video_stream = 18,     // integer, the index of the stream that plays as the video, among the streams info messages name
+	speaker = 19,          // integer, a tegu_speaker, once for each channel in order, in place of channel_mask for players that know it
+	pixel_aspect_ratio = 20, // number, the width of a pixel over its height, 1 when missing
 };
 }
 
@@ -510,6 +550,7 @@ enum : uint16_t {
 	value = 3, // text
 	stream = 4, // integer, the index in the file of the stream the value is about, missing for the file as a whole
 	kind = 5,   // text, what the media information window calls the stream's kind, such as "Subtitles", for a stream that is neither audio nor video
+	key = 6,    // text, for a tag: the key the file stores it under, such as "album_artist", which an export writes. Without it the name is the key.
 };
 }
 
@@ -577,6 +618,36 @@ enum : uint16_t {
 	video_skipped = 2, // integer, frames the plugin decoded and dropped without giving them to the player
 	pixel_format = 3,  // text, the name of the decoded video's pixel format
 	gpu_decoding = 4,  // boolean, the graphics card decodes the video
+};
+}
+
+// An export to a file in one of the encoder's formats. The samples come at the rate and with the
+// channels it names, as interleaved 32-bit float.
+namespace encode_field {
+enum : uint16_t {
+	format = 1,      // text, the ID of one of the role's formats
+	quality = 2,     // integer, the index of one of the format's qualities
+	sample_rate = 3, // integer, in Hz
+	channels = 4,    // integer
+	speaker = 5,     // integer, a tegu_speaker, once for each channel in order
+	path = 6,        // text, UTF-8, the file to write
+	tag = 7,         // record of tag_field, once for each tag of the source
+	cover = 8,       // record of cover_picture_field, the source's cover art, missing without one
+};
+}
+
+namespace tag_field {
+enum : uint16_t {
+	key = 1,   // text, such as "title" or "artist", as FFmpeg's muxers name the tags
+	value = 2, // text, UTF-8
+};
+}
+
+namespace cover_picture_field {
+enum : uint16_t {
+	picture = 1, // bytes, a PNG or JPEG file
+	width = 2,   // integer, in pixels
+	height = 3,  // integer
 };
 }
 

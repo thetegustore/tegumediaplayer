@@ -5,8 +5,10 @@
 #include "app/export/export_window.hpp"
 #include "app/window_text.hpp"
 #include "export/export_format.hpp"
+#include "plugins/plugin_host.hpp"
 #include "ui_strings.hpp"
 
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
@@ -17,16 +19,20 @@
 #include <functional>
 #include <numbers>
 #include <cmath>
+#include <cwchar>
 #include <string>
 
 using namespace tegu;
 
 namespace {
 
+// The FFmpeg plugin's, which export in processes that run this program
+std::vector<export_format> formats;
+
 // Half a second of a sine, which the export reads at once
 class short_source final : public pcm_source {
 public:
-	format pcm_format() const override { return {44100, 2, 0}; }
+	format pcm_format() const override { return {44100, 2, usual_layout(2)}; }
 	double duration() const override { return 0.5; }
 	const export_metadata& metadata() const override { return m_metadata; }
 	std::string error() const override { return {}; }
@@ -46,7 +52,7 @@ private:
 // Audio that never ends and takes its time, which only Cancel stops
 class endless_source final : public pcm_source {
 public:
-	format pcm_format() const override { return {44100, 2, 0}; }
+	format pcm_format() const override { return {44100, 2, usual_layout(2)}; }
 	double duration() const override { return NAN; }
 	const export_metadata& metadata() const override { return m_metadata; }
 	std::string error() const override { return {}; }
@@ -76,7 +82,9 @@ struct fixture {
 			source = [](std::string&) -> std::unique_ptr<pcm_source> { return std::make_unique<short_source>(); };
 		export_window::input input;
 		input.source = std::move(source);
+		input.formats = formats;
 		input.source_path = (folder.path / L"song.mp3").wstring();
+		input.source_format = {44100, 2, usual_layout(2)};
 		input.choices = std::move(choices);
 		export_window::callbacks cb;
 		cb.remember = [this](const export_choices& c) {
@@ -113,14 +121,14 @@ struct fixture {
 	HWND rate_box() const { return combos()[2]; }
 	HWND channels_box() const { return combos()[3]; }
 	HWND file_box() const {
+		// The window's own box, not the one inside the rate list
 		HWND edit = nullptr;
-		EnumChildWindows(window.hwnd(), [](HWND child, LPARAM lp) -> BOOL {
+		for (HWND child = GetWindow(window.hwnd(), GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
 			wchar_t name[32] = {};
 			GetClassNameW(child, name, 32);
 			if (std::wstring_view(name) == L"Edit")
-				*reinterpret_cast<HWND*>(lp) = child;
-			return TRUE;
-		}, reinterpret_cast<LPARAM>(&edit));
+				edit = child;
+		}
 		return edit;
 	}
 	std::wstring status() const { return window_text(GetDlgItem(window.hwnd(), export_window::status_id)); }
@@ -131,9 +139,8 @@ struct fixture {
 		SendMessageW(window.hwnd(), WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), reinterpret_cast<LPARAM>(box));
 	}
 	void choose_format(std::string_view id) {
-		std::span<const export_format* const> formats = export_formats();
 		for (size_t i = 0; i < formats.size(); i++) {
-			if (formats[i]->info().id == id)
+			if (formats[i].format.id == id)
 				choose(format_box(), int(i));
 		}
 	}
@@ -162,7 +169,7 @@ int count_of(HWND box) {
 void the_file_starts_beside_the_source_with_the_first_formats_extension() {
 	fixture f;
 	CHECK(window_text(f.file_box()) == (f.folder.path / L"song.wav").wstring());
-	CHECK(count_of(f.format_box()) == int(export_formats().size()));
+	CHECK(count_of(f.format_box()) == int(formats.size()));
 	CHECK(!f.window.exporting());
 }
 
@@ -171,7 +178,7 @@ void the_last_export_comes_back() {
 	last.format = "mp3";
 	last.qualities = {{"mp3", 5}};
 	last.sample_rate = 48000;
-	last.channels = 1;
+	last.layout = "mono";
 	last.folder = L"C:\\music";
 	fixture f(nullptr, last);
 	CHECK(SendMessageW(f.format_box(), CB_GETCURSEL, 0, 0) == 5);
@@ -187,13 +194,13 @@ void the_last_export_comes_back() {
 void another_format_changes_the_lists_and_the_extension() {
 	fixture f;
 	f.choose_format("mp3");
-	CHECK(count_of(f.quality_box()) == int(find_export_format("mp3")->info().qualities.size()));
-	CHECK(SendMessageW(f.quality_box(), CB_GETCURSEL, 0, 0) == int(find_export_format("mp3")->info().default_quality));
+	CHECK(count_of(f.quality_box()) == int(test::format_of(formats, "mp3").format.qualities.size()));
+	CHECK(SendMessageW(f.quality_box(), CB_GETCURSEL, 0, 0) == int(test::format_of(formats, "mp3").format.default_quality));
 	CHECK(window_text(f.file_box()) == (f.folder.path / L"song.mp3").wstring());
 
 	// Opus takes only some rates
 	f.choose_format("opus");
-	CHECK(count_of(f.rate_box()) == int(export_sample_rates(*find_export_format("opus")).size()) + 1);
+	CHECK(count_of(f.rate_box()) == int(export_sample_rates(test::format_of(formats, "opus").format).size()) + 1);
 	CHECK(window_text(f.file_box()) == (f.folder.path / L"song.opus").wstring());
 
 	// A name the user typed with an extension of its own stays
@@ -222,8 +229,90 @@ void exporting_writes_the_file_and_remembers_the_choices() {
 	CHECK(fixture::pump_until([&] { return !f.window.exporting(); }, 10));
 	CHECK(std::filesystem::exists(path));
 	CHECK(f.status() == ui_string(str::export_window::done));
-	CHECK(f.remembers == 1 && f.remembered.format == "flac" && f.remembered.qualities.at("flac") == 1 && f.remembered.channels == 1);
+	CHECK(f.remembers == 1 && f.remembered.format == "flac" && f.remembered.qualities.at("flac") == 1 && f.remembered.layout == "mono");
 	CHECK(f.remembered.folder == f.folder.path.wstring());
+}
+
+std::wstring item_text(HWND box, int index) {
+	wchar_t text[64] = {};
+	SendMessageW(box, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(text));
+	return text;
+}
+
+// The source's choices say what the source has
+void the_first_choices_name_the_source() {
+	fixture f;
+	CHECK(item_text(f.rate_box(), 0) == L"Source (44100 Hz)");
+	CHECK(item_text(f.channels_box(), 0) == L"Source (Stereo)");
+}
+
+// Every layout the format holds is listed after the source's, and a format of two channels lists
+// only mono and stereo
+void the_channels_list_each_layout_the_format_holds() {
+	fixture f;
+	f.choose_format("wav");
+	CHECK(item_text(f.channels_box(), 1) == L"Mono" && item_text(f.channels_box(), 2) == L"Stereo");
+	bool has_7_1 = false;
+	for (int i = 0; i < count_of(f.channels_box()); i++) {
+		has_7_1 = has_7_1 || item_text(f.channels_box(), i) == L"7.1";
+		CHECK(item_text(f.channels_box(), i) != L"binaural" && item_text(f.channels_box(), i) != L"7.1.4");
+	}
+	CHECK(has_7_1);
+	f.choose_format("mp3");
+	CHECK(count_of(f.channels_box()) == 3);
+}
+
+// A layout chosen in the list is the file's
+void a_chosen_layout_is_the_files() {
+	fixture f;
+	f.choose_format("wav");
+	for (int i = 0; i < count_of(f.channels_box()); i++) {
+		if (item_text(f.channels_box(), i) == L"5.1")
+			f.choose(f.channels_box(), i);
+	}
+	std::filesystem::path path = f.folder.path / L"surround.wav";
+	SetWindowTextW(f.file_box(), path.c_str());
+	f.press(IDOK);
+	CHECK(fixture::pump_until([&] { return !f.window.exporting(); }, 10));
+	CHECK(f.remembered.layout == "5.1");
+	std::string error;
+	std::optional<test::decoded_audio> back = test::decode_with_ffmpeg_plugin(path, error);
+	CHECK(back && back->format.speakers == layout_of_name("5.1"));
+}
+
+// A rate that isn't in the list, typed with the unit or without it, exports at that rate and comes
+// back in the box
+void a_typed_sample_rate_exports_at_that_rate() {
+	for (const wchar_t* typed : {L"32768", L"32768 Hz"}) {
+		fixture f;
+		f.choose_format("wav");
+		SetWindowTextW(f.rate_box(), typed);
+		std::filesystem::path path = f.folder.path / L"typed.wav";
+		SetWindowTextW(f.file_box(), path.c_str());
+		f.press(IDOK);
+		CHECK(fixture::pump_until([&] { return !f.window.exporting(); }, 10));
+		CHECK(f.status() == ui_string(str::export_window::done));
+		CHECK(f.remembered.sample_rate == 32768);
+		std::string error;
+		std::optional<test::decoded_audio> back = test::decode_with_ffmpeg_plugin(path, error);
+		CHECK(back && back->format.sample_rate == 32768);
+
+		fixture again(nullptr, f.remembered);
+		CHECK(window_text(again.rate_box()) == format_ui_string(str::export_window::hertz, 32768));
+	}
+}
+
+void text_that_isnt_a_rate_is_refused() {
+	for (const wchar_t* typed : {L"fast", L"44100.5", L"0", L""}) {
+		fixture f;
+		f.choose_format("wav");
+		SetWindowTextW(f.rate_box(), typed);
+		SetWindowTextW(f.file_box(), (f.folder.path / L"refused.wav").c_str());
+		f.press(IDOK);
+		CHECK(!f.window.exporting());
+		CHECK(f.status() == ui_string(str::export_window::bad_rate));
+		CHECK(f.remembers == 0 && !std::filesystem::exists(f.folder.path / L"refused.wav"));
+	}
 }
 
 void a_file_without_an_extension_gets_the_formats() {
@@ -297,13 +386,21 @@ void a_source_that_cant_be_opened_shows_why() {
 
 }
 
-int main() {
+int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
+	formats = test::ffmpeg_export_formats();
 	const test::test_case tests[] = {
 		{"the_file_starts_beside_the_source_with_the_first_formats_extension", the_file_starts_beside_the_source_with_the_first_formats_extension},
 		{"the_last_export_comes_back", the_last_export_comes_back},
 		{"another_format_changes_the_lists_and_the_extension", another_format_changes_the_lists_and_the_extension},
 		{"a_quality_stays_with_its_format", a_quality_stays_with_its_format},
 		{"exporting_writes_the_file_and_remembers_the_choices", exporting_writes_the_file_and_remembers_the_choices},
+		{"the_first_choices_name_the_source", the_first_choices_name_the_source},
+		{"the_channels_list_each_layout_the_format_holds", the_channels_list_each_layout_the_format_holds},
+		{"a_chosen_layout_is_the_files", a_chosen_layout_is_the_files},
+		{"a_typed_sample_rate_exports_at_that_rate", a_typed_sample_rate_exports_at_that_rate},
+		{"text_that_isnt_a_rate_is_refused", text_that_isnt_a_rate_is_refused},
 		{"a_file_without_an_extension_gets_the_formats", a_file_without_an_extension_gets_the_formats},
 		{"the_source_file_cant_be_the_target", the_source_file_cant_be_the_target},
 		{"an_empty_file_name_is_refused", an_empty_file_name_is_refused},

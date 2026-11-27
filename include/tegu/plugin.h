@@ -1,9 +1,10 @@
 #pragma once
 
 // What a plugin DLL for Tegu Media Player is written with. A plugin is a 64-bit DLL in the plugins
-// folder next to tegumediaplayer.exe, which names itself with TEGU_DEFINE_PLUGIN and declares each of
-// its roles: TEGU_PLAYS_FILES for playing the formats it declares, and TEGU_VISUALIZER for drawing
-// pictures from the audio that plays while a file without video plays. A plugin with options for the user declares them with TEGU_DEFINE_SETTINGS.
+// folder next to tegumediaplayer.exe. A plugin with DLLs of its own goes in a folder of its name
+// there, such as plugins\my_plugin\my_plugin.dll, and its DLLs load from beside it. The plugin names
+// itself with TEGU_DEFINE_PLUGIN and declares each of its roles with a macro of its own, such as
+// TEGU_PLAYS_FILES. A plugin with options for the user declares them with TEGU_DEFINE_SETTINGS.
 //
 // The player reads a plugin's info from the DLL file without running any of its code, and picks the
 // plugin for a file by the info's byte patterns and extensions. It loads each plugin in a process of
@@ -14,6 +15,7 @@
 // and tegu/message.h, so a plugin built with it works with players built before and after it.
 
 #include <tegu/abi.h>
+#include <tegu/layouts.h>
 #include <tegu/message.h>
 
 #include <array>
@@ -38,10 +40,12 @@ typedef struct tegu_color {
 typedef struct tegu_media {
 	double duration; // seconds, or a negative number when unknown
 
-	// Audio, as interleaved 32-bit float samples. No audio when channels is 0.
+	// Audio, as interleaved 32-bit float samples. No audio when channels is 0. speakers points at the
+	// speaker of each channel in order, such as tegu::layouts::stereo, and the player reads it during
+	// open. Without it, 1 channel is mono and 2 are stereo, and more channels fail to open.
 	int sample_rate;
 	int channels;
-	uint32_t channel_mask; // speaker positions, as in WAVEFORMATEXTENSIBLE, or 0 for the usual layout
+	const tegu_speaker* speakers;
 	int audio_track_count; // tracks select_audio_track can choose between
 
 	// Video, in frames of this size and format. No video when width is 0. The format is video_format
@@ -53,8 +57,9 @@ typedef struct tegu_media {
 	uint32_t pixel_format; // tegu_pixel_format
 	tegu_video_format video_format;
 	tegu_color color;
-	double frame_rate; // frames per second, or 0 when unknown
-	int rotation;      // clockwise quarter turns that show the video upright
+	double frame_rate;   // frames per second, or 0 when unknown
+	int rotation;        // clockwise quarter turns that show the video upright
+	double pixel_aspect; // the width of a pixel over its height, or 0 for square pixels
 
 	// The songs or other parts of the file the user can choose between, such as the songs of a game's
 	// soundtrack in one file. Each opens on its own, as host::sub_track() says. 0 or 1 for a file of
@@ -163,6 +168,17 @@ public:
 		m.add_int(msg::info_field::group, group);
 		m.add_text(msg::info_field::name, name);
 		m.add_text(msg::info_field::value, value);
+		post(m);
+	}
+
+	// A tag of the file under the name the media information window shows, with the key the file
+	// stores it under, which an export writes, in UTF-8
+	void tag(std::string_view name, std::string_view key, std::string_view value) const {
+		message_writer m(msg::info);
+		m.add_int(msg::info_field::group, msg::tag_group);
+		m.add_text(msg::info_field::name, name);
+		m.add_text(msg::info_field::value, value);
+		m.add_text(msg::info_field::key, key);
 		post(m);
 	}
 
@@ -345,6 +361,70 @@ typedef struct tegu_plugin {
 	void (*set_seek_mode)(void* file, int fast);
 } tegu_plugin;
 
+// A tag of the audio an export comes from, in UTF-8, with the names FFmpeg's muxers know, such as
+// "title" and "artist"
+typedef struct tegu_tag {
+	const char* key;
+	const char* value;
+} tegu_tag;
+
+// What to export, which the encoder's open function gets. The pointers stay valid until open returns.
+typedef struct tegu_export {
+	const char* format; // the ID of one of the role's formats
+	int quality;        // the index of one of the format's qualities
+	int sample_rate;    // of the samples encode gets, one the format takes
+	int channels;       // of the samples, no more than the format takes
+	const tegu_speaker* speakers; // of each channel
+	const char* path;   // UTF-8, the file to write, which the player removes after a failed or canceled export
+
+	const tegu_tag* tags;
+	int tag_count;
+
+	// The cover art, as the bytes of a PNG or JPEG file, or null without one
+	const uint8_t* cover;
+	uint32_t cover_size;
+	int cover_width;
+	int cover_height;
+} tegu_export;
+
+// An encoder. open, encode and close are needed.
+typedef struct tegu_encoder {
+	// Opens the file and prepares to encode. Returns the encoder's state, or null after host->error.
+	// The host stays valid until close.
+	void* (*open)(const tegu::host* host, const tegu_export* request);
+
+	// Encodes interleaved samples, as many frames as given. With no frames, the audio has ended, and
+	// the encoder writes what it holds and finishes the file. Returns TEGU_RESULT_OK, or
+	// TEGU_RESULT_ERROR after host->error.
+	int (*encode)(void* encoder, const float* samples, uint32_t frames);
+
+	// Closes the file, finished or not
+	void (*close)(void* encoder);
+} tegu_encoder;
+
+namespace tegu {
+
+// A quality an encoder's format offers
+struct encoder_quality {
+	msg::quality_kind kind;
+	int value;
+};
+
+// A file format an encoder writes, which the export window offers
+struct encoder_format {
+	const char* id;        // the same in every version of the plugin, such as "flac"
+	const char* name;      // as the export window shows it, such as "FLAC"
+	const char* extension; // of the files, without the dot
+	std::span<const encoder_quality> qualities;
+	int default_quality = 0;
+	std::span<const int> sample_rates; // the rates in Hz the format takes, or empty for any
+	int max_channels = 8;
+	bool holds_tags = false;
+	bool holds_cover = false;
+};
+
+}
+
 // A visualizer. open, close and render are needed.
 typedef struct tegu_visualizer {
 	// Prepares to draw with host->d3d11_device(). Returns the visualizer's state, or null after
@@ -432,6 +512,32 @@ constexpr std::vector<uint8_t> encode_plays_files(const char* extensions, int pr
 constexpr std::vector<uint8_t> encode_visualizer() {
 	tegu::message_writer m(tegu::msg::role);
 	m.add_int(tegu::msg::role_field::kind, tegu::msg::visualizer);
+	return m.bytes();
+}
+
+constexpr std::vector<uint8_t> encode_encodes(std::span<const tegu::encoder_format> formats) {
+	namespace f = tegu::msg::encoder_format_field;
+	tegu::message_writer m(tegu::msg::role);
+	m.add_int(tegu::msg::role_field::kind, tegu::msg::encodes);
+	for (const tegu::encoder_format& format : formats) {
+		m.begin_record(tegu::msg::role_field::format);
+		m.add_text(f::id, format.id);
+		m.add_text(f::name, format.name);
+		m.add_text(f::extension, format.extension);
+		for (const tegu::encoder_quality& quality : format.qualities) {
+			m.begin_record(f::quality);
+			m.add_int(tegu::msg::quality_field::kind, quality.kind);
+			m.add_int(tegu::msg::quality_field::value, quality.value);
+			m.end_record();
+		}
+		m.add_int(f::default_quality, format.default_quality);
+		for (int rate : format.sample_rates)
+			m.add_int(f::sample_rate, rate);
+		m.add_int(f::max_channels, format.max_channels);
+		m.add_bool(f::holds_tags, format.holds_tags);
+		m.add_bool(f::holds_cover, format.holds_cover);
+		m.end_record();
+	}
 	return m.bytes();
 }
 
@@ -618,13 +724,16 @@ struct settings_binding {
 // What the macros register, and the state of the plugin's open files and visualizers
 inline const tegu_plugin* (*plugin_getter)() = nullptr;
 inline const tegu_visualizer* (*visualizer_getter)() = nullptr;
+inline const tegu_encoder* (*encoder_getter)() = nullptr;
 inline settings_binding* settings = nullptr;
 inline tegu_post_function post = nullptr;
 
 struct open_state {
+	enum class kind { file, visualizer, encoder };
+
 	tegu::host host;
 	void* state = nullptr;
-	bool visualizer = false;
+	kind what = kind::file;
 };
 inline std::vector<open_state*> open_states;
 
@@ -634,6 +743,10 @@ struct plugin_registration {
 
 struct visualizer_registration {
 	explicit visualizer_registration(const tegu_visualizer* (*getter)()) { visualizer_getter = getter; }
+};
+
+struct encoder_registration {
+	explicit encoder_registration(const tegu_encoder* (*getter)()) { encoder_getter = getter; }
 };
 
 struct settings_registration {
@@ -680,7 +793,12 @@ inline void* open_file(void* handle, const uint8_t* request, uint32_t size) {
 	if (media.channels > 0) {
 		reply.add_int(mf::sample_rate, media.sample_rate);
 		reply.add_int(mf::channels, media.channels);
-		reply.add_int(mf::channel_mask, media.channel_mask);
+		if (media.speakers) {
+			for (int i = 0; i < media.channels; i++)
+				reply.add_int(mf::speaker, media.speakers[i]);
+			if (uint32_t mask = tegu::layouts::channel_mask({media.speakers, size_t(media.channels)}))
+				reply.add_int(mf::channel_mask, mask);
+		}
 		reply.add_int(mf::audio_track_count, media.audio_track_count);
 		if (media.audio_track > 0)
 			reply.add_int(mf::audio_track, media.audio_track);
@@ -711,6 +829,8 @@ inline void* open_file(void* handle, const uint8_t* request, uint32_t size) {
 		reply.add_bool(mf::full_range, media.color.full_range != 0);
 		if (media.frame_rate > 0)
 			reply.add_number(mf::frame_rate, media.frame_rate);
+		if (media.pixel_aspect > 0 && media.pixel_aspect != 1)
+			reply.add_number(mf::pixel_aspect_ratio, media.pixel_aspect);
 		if (media.video_stream >= 0)
 			reply.add_int(mf::video_stream, media.video_stream);
 	}
@@ -746,7 +866,7 @@ inline void* open_visualizer(void* handle, const uint8_t* request, uint32_t size
 	std::optional<tegu::message_reader> m = tegu::message_reader::parse({request, size});
 	if (!m || m->type != tegu::msg::visualize)
 		return nullptr;
-	auto* s = new open_state{tegu::host(handle, post, 0, m->fields.get_pointer(tegu::msg::visualize_field::d3d11_device), settings_values()), nullptr, true};
+	auto* s = new open_state{tegu::host(handle, post, 0, m->fields.get_pointer(tegu::msg::visualize_field::d3d11_device), settings_values()), nullptr, open_state::kind::visualizer};
 	s->state = visualizer_getter()->open(&s->host);
 	if (!s->state) {
 		delete s;
@@ -766,6 +886,65 @@ inline int render(void* state, const tegu_visualizer_frame* frame) {
 	return visualizer_getter()->render(static_cast<open_state*>(state)->state, frame);
 }
 
+inline void* open_encoder(void* handle, const uint8_t* request, uint32_t size) {
+	namespace f = tegu::msg::encode_field;
+	std::optional<tegu::message_reader> m = tegu::message_reader::parse({request, size});
+	if (!m || m->type != tegu::msg::encode)
+		return nullptr;
+	const tegu::record_reader& fields = m->fields;
+
+	// What the request holds, kept while open reads it
+	std::string format(fields.get_text(f::format).value_or(""));
+	std::string path(fields.get_text(f::path).value_or(""));
+	std::vector<tegu_speaker> speakers;
+	fields.each(f::speaker, tegu::value_type::integer, [&](const tegu::field_view& field) { speakers.push_back(tegu_speaker(tegu::record_reader::int_of(field).value_or(TEGU_SPEAKER_UNKNOWN))); });
+	std::vector<std::pair<std::string, std::string>> tag_text;
+	fields.each(f::tag, tegu::value_type::record, [&](const tegu::field_view& field) {
+		if (std::optional<tegu::record_reader> tag = tegu::record_reader::parse(field.value))
+			tag_text.emplace_back(tag->get_text(tegu::msg::tag_field::key).value_or(""), tag->get_text(tegu::msg::tag_field::value).value_or(""));
+	});
+	std::vector<tegu_tag> tags;
+	for (const auto& [key, value] : tag_text)
+		tags.push_back({key.c_str(), value.c_str()});
+
+	tegu_export e = {};
+	e.format = format.c_str();
+	e.quality = int(fields.get_int(f::quality).value_or(0));
+	e.sample_rate = int(fields.get_int(f::sample_rate).value_or(0));
+	e.channels = int(fields.get_int(f::channels).value_or(0));
+	e.speakers = speakers.size() == size_t(e.channels) ? speakers.data() : nullptr;
+	e.path = path.c_str();
+	e.tags = tags.data();
+	e.tag_count = int(tags.size());
+	if (std::optional<tegu::record_reader> cover = fields.get_record(f::cover)) {
+		if (std::optional<std::span<const uint8_t>> picture = cover->get_bytes(tegu::msg::cover_picture_field::picture)) {
+			e.cover = picture->data();
+			e.cover_size = uint32_t(picture->size());
+			e.cover_width = int(cover->get_int(tegu::msg::cover_picture_field::width).value_or(0));
+			e.cover_height = int(cover->get_int(tegu::msg::cover_picture_field::height).value_or(0));
+		}
+	}
+
+	auto* s = new open_state{tegu::host(handle, post, 0, nullptr, settings_values()), nullptr, open_state::kind::encoder};
+	s->state = encoder_getter()->open(&s->host, &e);
+	if (!s->state) {
+		delete s;
+		return nullptr;
+	}
+	open_states.push_back(s);
+	return s;
+}
+
+inline int encode(void* state, const float* samples, uint32_t frames) {
+	return encoder_getter()->encode(static_cast<open_state*>(state)->state, samples, frames);
+}
+
+inline void close_encoder(void* state) {
+	auto* s = static_cast<open_state*>(state);
+	encoder_getter()->close(s->state);
+	forget(s);
+}
+
 inline void message(void* state, const uint8_t* bytes, uint32_t size) {
 	std::optional<tegu::message_reader> m = tegu::message_reader::parse({bytes, size});
 	if (!m)
@@ -777,16 +956,16 @@ inline void message(void* state, const uint8_t* bytes, uint32_t size) {
 			return;
 		settings->apply(m->fields);
 		for (open_state* s : open_states) {
-			if (s->visualizer && visualizer_getter()->settings_changed)
+			if (s->what == open_state::kind::visualizer && visualizer_getter()->settings_changed)
 				visualizer_getter()->settings_changed(s->state);
-			else if (!s->visualizer && plugin_getter()->settings_changed)
+			else if (s->what == open_state::kind::file && plugin_getter()->settings_changed)
 				plugin_getter()->settings_changed(s->state);
 		}
 		return;
 	}
 
 	auto* s = static_cast<open_state*>(state);
-	const tegu_plugin* plugin = s->visualizer ? nullptr : plugin_getter();
+	const tegu_plugin* plugin = s->what == open_state::kind::file ? plugin_getter() : nullptr;
 	if (m->type == tegu::msg::repeat && plugin && plugin->set_repeat)
 		plugin->set_repeat(s->state, m->fields.get_bool(tegu::msg::repeat_field::on).value_or(false) ? 1 : 0);
 	if (m->type == tegu::msg::select_audio_track && plugin && plugin->select_audio_track)
@@ -805,6 +984,7 @@ inline const uint8_t* load(const uint8_t* hello, uint32_t size, uint32_t* reply_
 	tegu::message_writer reply(tegu::msg::plugin_hello);
 	const tegu_plugin* plugin = plugin_getter ? plugin_getter() : nullptr;
 	const tegu_visualizer* visualizer = visualizer_getter ? visualizer_getter() : nullptr;
+	const tegu_encoder* encoder = encoder_getter ? encoder_getter() : nullptr;
 	if (post && settings)
 		reply.add_int(f::handles, tegu::msg::settings);
 	if (post && plugin) {
@@ -826,6 +1006,12 @@ inline const uint8_t* load(const uint8_t* hello, uint32_t size, uint32_t* reply_
 		reply.add_pointer(f::open_visualizer, reinterpret_cast<const void*>(&open_visualizer));
 		reply.add_pointer(f::close_visualizer, reinterpret_cast<const void*>(&close_visualizer));
 		reply.add_pointer(f::render, reinterpret_cast<const void*>(&render));
+	}
+	if (post && encoder) {
+		reply.add_int(f::handles, tegu::msg::encode);
+		reply.add_pointer(f::open_encoder, reinterpret_cast<const void*>(&open_encoder));
+		reply.add_pointer(f::encode, reinterpret_cast<const void*>(&encode));
+		reply.add_pointer(f::close_encoder, reinterpret_cast<const void*>(&close_encoder));
 	}
 	if (post)
 		reply.add_pointer(f::message, reinterpret_cast<const void*>(&message));
@@ -858,7 +1044,7 @@ extern "C" __declspec(dllexport) inline const uint8_t* tegu_load(const uint8_t* 
 	struct variable##_encoder { \
 		static constexpr std::vector<uint8_t> encode() { return __VA_ARGS__; } \
 	}; \
-	extern "C" __declspec(dllexport) __declspec(allocate(TEGU_INFO_SECTION)) TEGUDETAIL_INFO_UNCHECKED alignas(tegu_info_alignment) const auto variable = tegudetail::to_array<variable##_encoder>();
+	extern "C" alignas(tegu_info_alignment) __declspec(dllexport) __declspec(allocate(TEGU_INFO_SECTION)) TEGUDETAIL_INFO_UNCHECKED const auto variable = tegudetail::to_array<variable##_encoder>();
 
 // Names the plugin, once in each DLL. What the plugin does comes in its role declarations below.
 #define TEGU_DEFINE_PLUGIN(display_name, version_text) TEGUDETAIL_INFO(tegu_plugin_info, tegudetail::encode_plugin_info(display_name, version_text))
@@ -885,6 +1071,12 @@ extern "C" __declspec(dllexport) inline const uint8_t* tegu_load(const uint8_t* 
 #define TEGU_VISUALIZER(get_visualizer_function) \
 	TEGUDETAIL_INFO(tegu_visualizer_role, tegudetail::encode_visualizer()) \
 	static const tegudetail::visualizer_registration tegu_visualizer_registration(get_visualizer_function);
+
+// The role of an encoder, with the function that returns its functions and a constexpr array or span
+// of the tegu::encoder_format values it writes
+#define TEGU_ENCODES(get_encoder_function, format_list) \
+	TEGUDETAIL_INFO(tegu_encodes_role, tegudetail::encode_encodes(format_list)) \
+	static const tegudetail::encoder_registration tegu_encoder_registration(get_encoder_function);
 
 #define TEGUDETAIL_SETTING(member, label, kind, member_type, minimum, maximum, step, default_value, text) \
 	tegudetail::setting{#member, label, kind, tegudetail::member_offset<member_type, tegu_settings_type>(&tegu_settings_type::member, offsetof(tegu_settings_type, member)), minimum, maximum, step, default_value, text}

@@ -2,25 +2,25 @@
 
 namespace tegu {
 
-std::array<float, 12> yuv_to_rgb_matrix(AVColorSpace space, AVColorRange range, int width, int height, const yuv_sampling& sampling) {
+std::array<float, 12> yuv_to_rgb_matrix(h273::matrix space, bool full_range, int width, int height, const yuv_sampling& sampling) {
 	// Luma coefficients of the color space
 	double kr, kb;
 	switch (space) {
-	case AVCOL_SPC_BT709:
+	case h273::matrix::bt709:
 		kr = 0.2126, kb = 0.0722;
 		break;
-	case AVCOL_SPC_BT470BG:
-	case AVCOL_SPC_SMPTE170M:
+	case h273::matrix::bt470bg:
+	case h273::matrix::smpte170m:
 		kr = 0.299, kb = 0.114;
 		break;
-	case AVCOL_SPC_FCC:
+	case h273::matrix::fcc:
 		kr = 0.30, kb = 0.11;
 		break;
-	case AVCOL_SPC_SMPTE240M:
+	case h273::matrix::smpte240m:
 		kr = 0.212, kb = 0.087;
 		break;
-	case AVCOL_SPC_BT2020_NCL:
-	case AVCOL_SPC_BT2020_CL:
+	case h273::matrix::bt2020_ncl:
+	case h273::matrix::bt2020_cl:
 		kr = 0.2627, kb = 0.0593;
 		break;
 	default:
@@ -44,7 +44,7 @@ std::array<float, 12> yuv_to_rgb_matrix(AVColorSpace space, AVColorRange range, 
 	int d = sampling.depth;
 	double code_per_sample = double((1u << sampling.container_bits) - 1) / double(1u << sampling.shift);
 	double y_offset, y_range, c_offset, c_range;
-	if (range == AVCOL_RANGE_JPEG) {
+	if (full_range) {
 		y_offset = 0;
 		y_range = double((1u << d) - 1);
 		c_offset = double(1u << (d - 1));

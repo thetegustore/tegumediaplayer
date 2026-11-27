@@ -111,7 +111,6 @@ FetchContent_MakeAvailable(pugixml)
 # The about window shows the libraries' license texts from where each library keeps its own
 file(CONFIGURE OUTPUT "${generated_dir}/licenses.rc" CONTENT "#include \"resource.h\"
 
-IDR_LICENSE_FFMPEG RCDATA \"${TEGU_FFMPEG_DIR}/LICENSE.txt\"
 IDR_LICENSE_NLOHMANN_JSON RCDATA \"${nlohmann_json_SOURCE_DIR}/LICENSE.MIT\"
 IDR_LICENSE_PUGIXML RCDATA \"${pugixml_SOURCE_DIR}/LICENSE.md\"
 ")
@@ -143,11 +142,14 @@ string(APPEND CMAKE_RC_FLAGS " /n")
 set(strings_dir "${generated_dir}/strings")
 tegu_string_table("${CMAKE_SOURCE_DIR}/res/strings/en" 1 "${strings_dir}/ui_strings.rc" "${strings_dir}/ui_strings.hpp")
 
-# The package's .lib files are GNU-style import libraries, which the linker can't delay-load
-# through. MSVC import libraries are made from its .def files instead.
+# FFmpeg's headers, with the owning pointers of plugins/ffmpeg/ffmpeg.hpp, and its libraries, for the
+# FFmpeg plugin and the tests that compare with FFmpeg. The DLLs' names, which carry their major
+# versions, come from the package's .def files.
 set(ffmpeg_libs avformat avcodec avutil swresample swscale)
-set(ffmpeg_dlls "")
-set(ffmpeg_import_libs "")
+set(ffmpeg_dll_paths "")
+add_library(tegu_ffmpeg INTERFACE)
+target_include_directories(tegu_ffmpeg SYSTEM INTERFACE "${TEGU_FFMPEG_DIR}/include")
+target_include_directories(tegu_ffmpeg INTERFACE "${CMAKE_SOURCE_DIR}/plugins")
 foreach(lib IN LISTS ffmpeg_libs)
 	file(GLOB def "${TEGU_FFMPEG_DIR}/lib/${lib}-*.def")
 	list(LENGTH def def_count)
@@ -155,22 +157,9 @@ foreach(lib IN LISTS ffmpeg_libs)
 		message(FATAL_ERROR "Expected one ${lib}-*.def in ${TEGU_FFMPEG_DIR}/lib")
 	endif()
 	get_filename_component(dll_name "${def}" NAME_WE)
-	set(import_lib "${generated_dir}/lib/${lib}.lib")
-	add_custom_command(
-		OUTPUT "${import_lib}"
-		COMMAND "${CMAKE_AR}" /nologo /machine:x64 "/def:${def}" "/name:${dll_name}.dll" "/out:${import_lib}"
-		DEPENDS "${def}"
-		COMMENT "Making the import library for ${dll_name}.dll"
-		VERBATIM)
-	list(APPEND ffmpeg_dlls "${dll_name}.dll")
-	list(APPEND ffmpeg_import_libs "${import_lib}")
+	list(APPEND ffmpeg_dll_paths "${TEGU_FFMPEG_DIR}/bin/${dll_name}.dll")
+	target_link_libraries(tegu_ffmpeg INTERFACE "${TEGU_FFMPEG_DIR}/lib/${lib}.lib")
 endforeach()
-add_custom_target(ffmpeg_import_libs DEPENDS ${ffmpeg_import_libs})
-list(TRANSFORM ffmpeg_dlls PREPEND "${TEGU_FFMPEG_DIR}/bin/" OUTPUT_VARIABLE ffmpeg_dll_paths)
-list(TRANSFORM ffmpeg_dlls PREPEND "\"" OUTPUT_VARIABLE quoted_dlls)
-list(TRANSFORM quoted_dlls APPEND "\"")
-list(JOIN quoted_dlls ", " quoted_dlls)
-file(CONFIGURE OUTPUT "${generated_dir}/ffmpeg_dlls.hpp" CONTENT "#pragma once\n\nnamespace tegu {\n\ninline constexpr const char* ffmpeg_dlls[] = {${quoted_dlls}};\n\n}\n")
 
 # Plain macros, so the resource compiler can read them too
 file(CONFIGURE OUTPUT "${generated_dir}/version.hpp" CONTENT "#pragma once
@@ -218,26 +207,19 @@ endfunction()
 add_library(tegu_core STATIC
 	src/audio/audio_devices.cpp
 	src/audio/capture_output.cpp
+	src/audio/channel_mix.cpp
 	src/audio/peak_limiter.cpp
+	src/audio/resampler.cpp
+	src/audio/speaker_layout.cpp
 	src/audio/wasapi_output.cpp
 	src/export/audio_export.cpp
 	src/export/export_formats.cpp
 	src/export/export_job.cpp
-	src/export/ffmpeg_pcm_source.cpp
-	src/export/formats/aac.cpp
-	src/export/formats/aiff.cpp
-	src/export/formats/alac.cpp
-	src/export/formats/flac.cpp
-	src/export/formats/mp3.cpp
-	src/export/formats/opus.cpp
-	src/export/formats/vorbis.cpp
-	src/export/formats/wav.cpp
-	src/export/formats/wavpack.cpp
+	src/export/plugin_encoder.cpp
 	src/export/plugin_pcm_source.cpp
 	src/player/audio_frame_merger.cpp
 	src/player/clock.cpp
 	src/player/folder_cover.cpp
-	src/player/frame_queue.cpp
 	src/player/media_describer.cpp
 	src/player/media_types.cpp
 	src/player/player.cpp
@@ -246,7 +228,6 @@ add_library(tegu_core STATIC
 	src/player/player_present.cpp
 	src/plugins/audio_tap.cpp
 	src/plugins/file_handlers.cpp
-	src/plugins/frame_conversion.cpp
 	src/plugins/plugin_catalog.cpp
 	src/plugins/plugin_media_info.cpp
 	src/plugins/plugin_host.cpp
@@ -258,7 +239,6 @@ add_library(tegu_core STATIC
 	src/plugins/shared_ring.cpp
 	src/plugins/shared_texture.cpp
 	src/plugins/shared_video_frames.cpp
-	src/plugins/video_format.cpp
 	src/util/file_bytes.cpp
 	src/util/file_uri.cpp
 	src/util/line_ends.cpp
@@ -276,18 +256,18 @@ add_library(tegu_core STATIC
 	src/video/color_matrix.cpp
 	src/video/d3d11_device.cpp
 	src/video/display_color.cpp
+	src/video/h273.cpp
 	src/video/renderer.cpp
 	src/video/renderer_convert.cpp
 	src/video/renderer_output.cpp
+	src/video/video_format.cpp
 	${shader_headers})
 tegu_target_defaults(tegu_core)
 target_include_directories(tegu_core PUBLIC src include "${strings_dir}" PRIVATE "${generated_dir}")
 
 # Each program that links the core gets the string table
 target_sources(tegu_core INTERFACE "${strings_dir}/ui_strings.rc")
-target_include_directories(tegu_core SYSTEM PUBLIC "${TEGU_FFMPEG_DIR}/include")
-target_link_libraries(tegu_core PUBLIC ${ffmpeg_import_libs} d3d11 dxgi avrt ole32 shlwapi windowscodecs)
-add_dependencies(tegu_core ffmpeg_import_libs)
+target_link_libraries(tegu_core PUBLIC d3d11 dxgi avrt ole32 shlwapi windowscodecs)
 
 # The player's windows, menus, settings and playlists, for the application and its tests
 add_library(tegu_app STATIC
@@ -356,17 +336,12 @@ set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURREN
 # The player application
 add_executable(tegumediaplayer WIN32
 	src/main.cpp
-	src/ffmpeg/preload.cpp
 	res/app.manifest
 	res/app.rc
 	"${generated_dir}/licenses.rc")
 tegu_target_defaults(tegumediaplayer)
 target_include_directories(tegumediaplayer PRIVATE "${generated_dir}" res)
-target_link_libraries(tegumediaplayer PRIVATE tegu_app delayimp)
-
-# FFmpeg loads in the background after the window shows instead of before the process starts
-list(TRANSFORM ffmpeg_dlls PREPEND "/DELAYLOAD:" OUTPUT_VARIABLE delayload_options)
-target_link_options(tegumediaplayer PRIVATE ${delayload_options})
+target_link_libraries(tegumediaplayer PRIVATE tegu_app)
 
 option(TEGU_TESTS "Build the tests and the benchmarks" ON)
 set(programs tegumediaplayer)
@@ -375,17 +350,32 @@ if(TEGU_TESTS)
 	add_executable(tegu_seek_bench bench/seek_bench.cpp bench/memory_report.cpp bench/reference_audio.cpp res/app.manifest)
 	tegu_target_defaults(tegu_seek_bench)
 	target_link_libraries(tegu_seek_bench PRIVATE tegu_app winmm psapi)
-	target_include_directories(tegu_seek_bench PRIVATE bench)
+	target_include_directories(tegu_seek_bench PRIVATE bench tests)
 	add_dependencies(tegu_seek_bench ffmpeg_plugin)
+
+	# Export timings, and the digests of exports the export test compares with
+	add_executable(tegu_export_bench bench/export_bench.cpp res/app.manifest)
+	tegu_target_defaults(tegu_export_bench)
+	target_link_libraries(tegu_export_bench PRIVATE tegu_app)
+	target_include_directories(tegu_export_bench PRIVATE tests)
+	add_dependencies(tegu_export_bench ffmpeg_plugin)
+
+	# The resamplers' quality and CPU time beside swresample's, in a folder of its own with the FFmpeg
+	# DLLs, so no other program finds them next to it
+	add_executable(tegu_resampler_bench bench/resampler_bench.cpp res/app.manifest)
+	tegu_target_defaults(tegu_resampler_bench)
+	target_link_libraries(tegu_resampler_bench PRIVATE tegu_core tegu_ffmpeg)
+	target_include_directories(tegu_resampler_bench PRIVATE tests)
+	set_target_properties(tegu_resampler_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/resampler_bench")
 
 	# Draws the control bar into a PNG file from a hidden window
 	add_executable(tegu_bar_snapshot bench/bar_snapshot.cpp res/app.manifest)
 	tegu_target_defaults(tegu_bar_snapshot)
 	target_link_libraries(tegu_bar_snapshot PRIVATE tegu_app)
-	list(APPEND programs tegu_seek_bench tegu_bar_snapshot)
+	list(APPEND programs tegu_seek_bench tegu_export_bench tegu_resampler_bench tegu_bar_snapshot)
 endif()
 
-# What a distribution holds: the player, the FFmpeg DLLs and the licenses of what it uses. The plugin
+# What a distribution holds: the player, its plugins and the licenses of what they use. The plugin
 # SDK holds the same in its bin folder.
 option(TEGU_SDK "Install the plugin SDK, with the player in its bin folder" OFF)
 set(tegu_player_dir .)
@@ -393,9 +383,7 @@ if(TEGU_SDK)
 	set(tegu_player_dir bin)
 endif()
 install(TARGETS tegumediaplayer RUNTIME DESTINATION ${tegu_player_dir})
-install(FILES ${ffmpeg_dll_paths} DESTINATION ${tegu_player_dir})
 install(FILES LICENSE DESTINATION ${tegu_player_dir}/licenses RENAME tegumediaplayer.txt)
-install(FILES "${TEGU_FFMPEG_DIR}/LICENSE.txt" DESTINATION ${tegu_player_dir}/licenses RENAME FFmpeg.txt)
 install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT" DESTINATION ${tegu_player_dir}/licenses RENAME nlohmann-json.txt)
 install(FILES "${pugixml_SOURCE_DIR}/LICENSE.md" DESTINATION ${tegu_player_dir}/licenses RENAME pugixml.txt)
 if(TEGU_SDK)
@@ -452,24 +440,39 @@ if(TEGU_TESTS)
 	include(tests/tests.cmake)
 endif()
 
-# Every program gets the FFmpeg DLLs next to it, and sanitized ones the AddressSanitizer runtime
+# Sanitized programs get the AddressSanitizer runtime next to them, and the ones given FFMPEG the
+# FFmpeg DLLs
 if(TEGU_SANITIZE)
 	get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
 	find_file(TEGU_ASAN_RUNTIME clang_rt.asan_dynamic-x86_64.dll HINTS "${compiler_dir}" NO_DEFAULT_PATH REQUIRED)
 endif()
-# One copy for each folder that holds programs, which the programs there depend on. A copy after each
-# program's link would race with the other programs in the folder, which link at the same time.
+# One copy of each set for each folder that holds programs, which the programs there depend on. A copy
+# after each program's link would race with the other programs in the folder, which link at the same
+# time.
 function(tegu_copy_runtime_dlls target)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "FFMPEG" "" "")
 	get_target_property(dir ${target} RUNTIME_OUTPUT_DIRECTORY)
 	if(NOT dir)
 		get_target_property(dir ${target} BINARY_DIR)
 	endif()
+	set(kinds "")
+	if(TEGU_SANITIZE)
+		list(APPEND kinds asan)
+	endif()
+	if(arg_FFMPEG)
+		list(APPEND kinds ffmpeg)
+	endif()
 	string(MD5 dir_hash "${dir}")
-	set(copy_target "runtime_dlls_${dir_hash}")
-	if(NOT TARGET ${copy_target})
-		set(dlls ${ffmpeg_dll_paths})
-		if(TEGU_SANITIZE)
-			list(APPEND dlls "${TEGU_ASAN_RUNTIME}")
+	foreach(kind IN LISTS kinds)
+		set(copy_target "runtime_dlls_${kind}_${dir_hash}")
+		if(TARGET ${copy_target})
+			add_dependencies(${target} ${copy_target})
+			continue()
+		endif()
+		if(kind STREQUAL "asan")
+			set(dlls "${TEGU_ASAN_RUNTIME}")
+		else()
+			set(dlls ${ffmpeg_dll_paths})
 		endif()
 		set(copies "")
 		foreach(dll IN LISTS dlls)
@@ -481,12 +484,15 @@ function(tegu_copy_runtime_dlls target)
 			DEPENDS ${dlls}
 			VERBATIM)
 		add_custom_target(${copy_target} DEPENDS ${copies})
-	endif()
-	add_dependencies(${target} ${copy_target})
+		add_dependencies(${target} ${copy_target})
+	endforeach()
 endfunction()
 foreach(target IN LISTS programs)
 	tegu_copy_runtime_dlls(${target})
 endforeach()
+if(TEGU_TESTS)
+	tegu_copy_runtime_dlls(tegu_resampler_bench FFMPEG)
+endif()
 
 # The plugins that come with the player, and their tests
 add_subdirectory(plugins)

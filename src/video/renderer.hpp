@@ -1,9 +1,9 @@
 #pragma once
 
-#include "ffmpeg/ffmpeg.hpp"
 #include "util/pixel_image.hpp"
 #include "video/chroma_siting.hpp"
 #include "video/display_color.hpp"
+#include "video/video_frame.hpp"
 
 #include <array>
 #include <cstdint>
@@ -34,17 +34,17 @@ public:
 
 	bool create(HWND window);
 
-	// The device decoders share to decode on the GPU.
+	// The device plugins draw their frames for on the GPU
 	ID3D11Device* device() const { return m_device.Get(); }
 
 	// Whether the device stopped working, such as after a driver update or a GPU reset. A lost
 	// renderer draws nothing, and only a new renderer shows video again.
 	bool lost() const;
 
-	// Takes the frame. Rotation is in clockwise quarter turns. A frame of AV_PIX_FMT_D3D11 without a
-	// hardware frames context holds a texture of this device in data[0], which the renderer reads
-	// as it is and keeps, along with the frame's lock on it, until the next upload or clear().
-	void upload(const AVFrame* frame, int rotation);
+	// Takes the frame. Rotation is in clockwise quarter turns. A frame on the GPU holds a texture of
+	// this device, which the renderer reads as it is and keeps, along with the frame's lock on it,
+	// until the next upload or clear().
+	void upload(const video_frame& frame, int rotation);
 
 	// The colors and the chroma siting of the last uploaded frame
 	const color_description& frame_color() const { return m_source.color; }
@@ -98,11 +98,10 @@ private:
 	// The last uploaded frame: where its samples are and how to read them
 	struct source {
 		layout lay = layout::none;
-		bool hw = false;
-		bool shared = false; // with hw, the views are of the plugin's texture
+		bool shared = false; // the views are of the plugin's texture
 		int width = 0;
 		int height = 0;
-		AVRational sample_aspect = {1, 1};
+		double pixel_aspect = 1;
 		int rotation = 0;
 		std::array<float, 12> yuv = {}; // YCbCr to R'G'B'
 		std::array<float, 2> uv_scale = {1, 1}; // the part of the luma texture the frame covers
@@ -123,10 +122,8 @@ private:
 	void write_plane(plane& p, const uint8_t* data, int linesize, UINT row_bytes);
 
 	// Uploading and converting, in renderer_convert.cpp
-	bool upload_hw(const AVFrame* frame);
-	bool upload_shared(const AVFrame* frame);
-	bool upload_sw(const AVFrame* frame);
-	void set_hw_views(DXGI_FORMAT luma, DXGI_FORMAT chroma);
+	bool upload_shared(const video_frame& frame);
+	bool upload_memory(const video_frame& frame);
 	bool ensure_image(image& img, UINT width, UINT height);
 	bool convert(image& out, const display_output& output);
 
@@ -155,15 +152,14 @@ private:
 	Microsoft::WRL::ComPtr<ID3D11Buffer> m_convert_params;
 	Microsoft::WRL::ComPtr<ID3D11Buffer> m_scale_params;
 
-	// The current frame's samples, as planes of a software frame or as a copy of a decoder surface,
-	// and the frame converted for the window
+	// The current frame's samples, as planes of a frame in memory, and the frame converted for the
+	// window
 	source m_source;
 	plane m_planes[3];
-	Microsoft::WRL::ComPtr<ID3D11Texture2D> m_hw_texture;
-	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_hw_views[2];
 
-	// The frame of a plugin's texture, and the views of that texture, while it is the current frame
-	av::frame_ptr m_shared_frame{av_frame_alloc()};
+	// The texture and the lock of a frame on the GPU, and the views of that texture, while it is the
+	// current frame
+	video_frame m_shared_frame;
 	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_shared_views[2];
 	DXGI_FORMAT m_image_format = DXGI_FORMAT_B8G8R8A8_UNORM;
 	image m_image;
@@ -177,10 +173,6 @@ private:
 
 	plane m_picture;
 	bool m_picture_visible = false;
-
-	// Software frames in formats the shaders don't read get converted first
-	av::sws_ptr m_sws;
-	av::frame_ptr m_converted;
 };
 
 }

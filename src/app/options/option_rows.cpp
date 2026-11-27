@@ -102,9 +102,17 @@ HWND option_rows::add_check(const wchar_t* text, const wchar_t* help) {
 }
 
 HWND option_rows::add_choice(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help) {
+	return add_combo_box(label, names, help, CBS_DROPDOWNLIST);
+}
+
+HWND option_rows::add_editable_choice(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help) {
+	return add_combo_box(label, names, help, CBS_DROPDOWN | CBS_AUTOHSCROLL);
+}
+
+HWND option_rows::add_combo_box(const wchar_t* label, const std::vector<std::wstring>& names, const wchar_t* help, DWORD style) {
 	row r;
 	r.label = child(L"STATIC", label, SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX);
-	r.control = child(L"COMBOBOX", nullptr, WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST);
+	r.control = child(L"COMBOBOX", nullptr, WS_TABSTOP | WS_VSCROLL | style);
 	for (const std::wstring& name : names)
 		SendMessageW(r.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
 	add_help(r, help);

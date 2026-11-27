@@ -23,10 +23,10 @@ constexpr uint64_t statistics_interval_ms = 500;
 // aren't exact
 constexpr double resume_tolerance = 0.001;
 
-// Video frames the worker decodes ahead of read_video, as many as the built-in player's queue holds
+// Video frames the worker decodes ahead of read_video, as many as the player's queue of frames holds
 constexpr size_t decoded_ahead = 3;
 
-// Audio packets the worker keeps read ahead, as the built-in player's read thread keeps at least
+// Audio packets the worker keeps read ahead at least
 constexpr size_t audio_read_ahead = 25;
 
 // The device the GPU decodes on, which the worker's decoder and the calls' copies use from their two
@@ -37,6 +37,19 @@ ID3D11Device* gpu_device(const tegu::host& host, const options& settings) {
 	if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&multithread))))
 		multithread->SetMultithreadProtected(TRUE);
 	return device;
+}
+
+// The speaker of each channel. FFmpeg's channel numbers are the player's speaker numbers, and the
+// numbers FFmpeg has that name no speaker, such as unknown, unused and ambisonic channels, are
+// unknown to the player.
+std::vector<tegu_speaker> speakers_of(const AVChannelLayout& layout) {
+	std::vector<tegu_speaker> speakers;
+	for (int i = 0; i < layout.nb_channels; i++) {
+		int channel = av_channel_layout_channel_from_index(&layout, unsigned(i));
+		bool named = (channel >= AV_CHAN_FRONT_LEFT && channel <= AV_CHAN_TOP_BACK_RIGHT) || (channel >= AV_CHAN_STEREO_LEFT && channel <= AV_CHAN_TOP_SURROUND_RIGHT) || channel == AV_CHAN_BINAURAL_LEFT || channel == AV_CHAN_BINAURAL_RIGHT;
+		speakers.push_back(named ? tegu_speaker(channel) : TEGU_SPEAKER_UNKNOWN);
+	}
+	return speakers;
 }
 
 }
@@ -104,7 +117,8 @@ std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char*
 		const AVChannelLayout& layout = f->m_audio_layout;
 		media.sample_rate = f->m_audio_rate;
 		media.channels = layout.nb_channels;
-		media.channel_mask = layout.order == AV_CHANNEL_ORDER_NATIVE && layout.u.mask <= UINT32_MAX ? uint32_t(layout.u.mask) : 0;
+		f->m_speakers = speakers_of(layout);
+		media.speakers = f->m_speakers.data();
 		media.audio_track_count = int(f->m_audio_tracks.size());
 		media.audio_track = int(std::find(f->m_audio_tracks.begin(), f->m_audio_tracks.end(), audio_index) - f->m_audio_tracks.begin());
 	}
@@ -118,6 +132,8 @@ std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char*
 		AVRational rate = av_guess_frame_rate(ic, st, nullptr);
 		media.frame_rate = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 0;
 		media.rotation = av::stream_rotation(st);
+		AVRational pixel_aspect = av_guess_sample_aspect_ratio(ic, st, f->m_frame.get());
+		media.pixel_aspect = pixel_aspect.num > 0 && pixel_aspect.den > 0 ? av_q2d(pixel_aspect) : 0;
 		media.video_stream = st->index;
 	}
 	describe(host, ic, f->m_audio_tracks);
@@ -232,8 +248,8 @@ void media_file::set_repeat(bool on) {
 	m_changed.notify_all(); // the worker gets the loop's start ready
 }
 
-// The worker keeps packets read ahead for the audio, as the built-in player's read thread does, and
-// decodes video while fewer frames than decoded_ahead wait. It reads for the audio first, which is
+// The worker keeps packets read ahead for the audio, and decodes video while fewer frames than
+// decoded_ahead wait. It reads for the audio first, which is
 // quick, so read_audio rarely waits. It decodes without the lock, so the calls go on meanwhile.
 void media_file::worker_main() {
 	av::frame_ptr frame(av_frame_alloc());
@@ -459,7 +475,7 @@ int media_file::read_audio(tegu_audio_block& block) {
 				pts = 0;
 
 			// After an exact seek, whole blocks that end before the target go here. The player cuts
-			// the block that holds the target, as it does for the built-in player.
+			// the block that holds the target.
 			if (!std::isnan(m_audio_drop_before)) {
 				double length = frame->sample_rate > 0 ? double(frame->nb_samples) / frame->sample_rate : 0;
 				if (pts + length <= m_audio_drop_before) {
@@ -521,9 +537,9 @@ int media_file::read_audio(tegu_audio_block& block) {
 int media_file::read_video(tegu_video_frame& out) {
 	if (!m_video)
 		return TEGU_RESULT_END;
-	AVFrame* frame = m_frame.get();
 	AVRational time_base = m_video_stream->time_base;
 	for (;;) {
+		AVFrame* frame = m_frame.get(); // a skip swaps the frame out
 		double pts = NAN;
 		double duration = 0;
 		if (m_frame_waiting || take_decoded()) {
@@ -535,7 +551,8 @@ int media_file::read_video(tegu_video_frame& out) {
 			// The target of the exact seek was past the last frame, which shows instead
 			pts = m_seek_skip.held_pts();
 			duration = m_seek_skip.held_duration();
-			av_frame_move_ref(frame, m_seek_skip.held());
+			std::swap(m_frame, m_seek_skip.held());
+			frame = m_frame.get();
 			m_seek_skip.restart(NAN);
 		} else {
 			return TEGU_RESULT_END;
@@ -543,7 +560,7 @@ int media_file::read_video(tegu_video_frame& out) {
 		m_frame_waiting = false;
 
 		// After an exact seek, frames that end before the target go here
-		if (m_seek_skip.skip(frame, pts, duration)) {
+		if (m_seek_skip.skip(m_frame, pts, duration)) {
 			m_video_skipped++;
 			continue;
 		}

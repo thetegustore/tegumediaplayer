@@ -58,15 +58,15 @@ void lists_each_library() {
 void opens_on_the_first_license() {
 	fixture f;
 	std::wstring license = f.text(about_window::license_text_id);
-	CHECK(license.starts_with(L"FFmpeg "));
-	CHECK(license.find(L"GNU LESSER GENERAL PUBLIC LICENSE") != std::wstring::npos);
+	CHECK(license.starts_with(L"JSON for Modern C++ "));
+	CHECK(license.find(L"MIT License") != std::wstring::npos);
 }
 
 void choosing_a_library_shows_its_license_with_windows_line_ends() {
 	fixture f;
 	f.choose(1);
 	std::wstring license = f.text(about_window::license_text_id);
-	CHECK(license.starts_with(L"JSON for Modern C++ "));
+	CHECK(license.starts_with(L"pugixml "));
 	CHECK(license.find(L"MIT License") != std::wstring::npos);
 	for (size_t i = license.find(L'\n'); i != std::wstring::npos; i = license.find(L'\n', i + 1))
 		CHECK(i > 0 && license[i - 1] == L'\r');
@@ -97,7 +97,7 @@ void other_input_is_left_alone() {
 	HWND list = GetDlgItem(f.window.hwnd(), about_window::library_list_id);
 	f.send(WM_COMMAND, MAKEWPARAM(about_window::library_list_id, LBN_DBLCLK), reinterpret_cast<LPARAM>(list));
 	CHECK(f.closes == 0);
-	CHECK(f.text(about_window::license_text_id).starts_with(L"FFmpeg "));
+	CHECK(f.text(about_window::license_text_id).starts_with(L"JSON for Modern C++ "));
 }
 
 void destroying_the_object_is_not_a_close() {

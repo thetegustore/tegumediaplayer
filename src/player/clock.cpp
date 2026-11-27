@@ -18,12 +18,22 @@ double clock::get() const {
 	return get_locked(clock_time());
 }
 
-void clock::set(double pts, int serial) {
-	set_at(pts, serial, clock_time());
+double clock::shown() const {
+	std::lock_guard lock(m_mutex);
+	double position = get_locked(clock_time());
+	return position < m_start ? m_start : position;
 }
 
-void clock::set_at(double pts, int serial, double time) {
+void clock::set(double pts, int serial) {
+	set_at(pts, serial, clock_time(), pts);
+}
+
+void clock::set_at(double pts, int serial, double time, double start) {
 	std::lock_guard lock(m_mutex);
+	if (serial != m_serial)
+		m_start = start;
+	else if (pts >= m_start)
+		m_start = NAN;
 	m_pts = pts;
 	m_last_updated = time;
 	m_serial = serial;
@@ -54,10 +64,12 @@ void clock::set_speed(double speed) {
 
 void clock::sync_to(const clock& other, double max_drift) {
 	double theirs;
+	double their_start;
 	int their_serial;
 	{
 		std::lock_guard lock(other.m_mutex);
 		theirs = other.get_locked(clock_time());
+		their_start = other.m_start;
 		their_serial = other.m_serial;
 	}
 	if (std::isnan(theirs))
@@ -70,6 +82,7 @@ void clock::sync_to(const clock& other, double max_drift) {
 		m_pts = theirs;
 		m_last_updated = now;
 		m_serial = their_serial;
+		m_start = their_start;
 	}
 }
 

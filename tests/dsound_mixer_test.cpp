@@ -169,6 +169,25 @@ void a_one_shot_stops_at_its_end() {
 	CHECK(std::all_of(out.begin() + 110 * 2, out.end(), [](float v) { return v == 0; }));
 }
 
+// A Play call before the sound's first pass keeps it looping, unless the loop bug is off. After the
+// first pass the call ends the loop either way.
+void the_loop_bug_ignores_play_before_the_first_pass() {
+	std::vector<uint8_t> samples(100, 255);
+	auto still_playing = [&](bool loop_bug, bool after_a_pass) {
+		mixer m({.loop_bug = loop_bug});
+		size_t sound = m.add_sound(samples, sample_format::u8, 1, output_rate);
+		m.play(sound, true);
+		if (after_a_pass)
+			render(m, pass_frames);
+		m.play(sound, false);
+		render(m, pass_frames);
+		return !silent(render(m, pass_frames));
+	};
+	CHECK(still_playing(true, false));
+	CHECK(!still_playing(false, false));
+	CHECK(!still_playing(true, true));
+}
+
 // The volume takes 192 frames to slide down, from the first frame of the pass after the change
 void a_volume_change_slides_over_4_ms() {
 	mixer m;
@@ -243,6 +262,7 @@ int main() {
 		{"calls_take_effect_at_the_next_frame_with_high_precision", calls_take_effect_at_the_next_frame_with_high_precision},
 		{"a_slow_sound_plays_the_same_in_short_passes", a_slow_sound_plays_the_same_in_short_passes},
 		{"a_one_shot_stops_at_its_end", a_one_shot_stops_at_its_end},
+		{"the_loop_bug_ignores_play_before_the_first_pass", the_loop_bug_ignores_play_before_the_first_pass},
 		{"a_volume_change_slides_over_4_ms", a_volume_change_slides_over_4_ms},
 		{"without_slides_a_volume_change_jumps", without_slides_a_volume_change_jumps},
 		{"pan_turns_down_the_other_side", pan_turns_down_the_other_side},

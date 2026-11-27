@@ -255,7 +255,6 @@ void post_stream(const tegu::host& host, AVFormatContext* ic, AVStream* st, doub
 
 void describe(const tegu::host& host, AVFormatContext* ic, std::span<const int> audio_tracks) {
 	using tegu::msg::file_group;
-	using tegu::msg::tag_group;
 	double duration = ic->duration != AV_NOPTS_VALUE ? double(ic->duration) / AV_TIME_BASE : 0;
 	double start = ic->start_time != AV_NOPTS_VALUE ? double(ic->start_time) / AV_TIME_BASE : 0;
 
@@ -271,7 +270,7 @@ void describe(const tegu::host& host, AVFormatContext* ic, std::span<const int> 
 
 	// Ogg and Opus files keep their tags in the audio stream, and those stand for the file's
 	for (const AVDictionaryEntry* e = nullptr; (e = av_dict_iterate(ic->metadata, e));)
-		host.info(tag_group, readable_name(e->key), text(e->value));
+		host.tag(readable_name(e->key), text(e->key), text(e->value));
 	const AVStream* tag_stream = nullptr;
 	if (av_dict_count(ic->metadata) == 0) {
 		for (unsigned i = 0; i < ic->nb_streams && !tag_stream; i++) {
@@ -279,7 +278,7 @@ void describe(const tegu::host& host, AVFormatContext* ic, std::span<const int> 
 			if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || av_dict_count(st->metadata) == 0)
 				continue;
 			for (const AVDictionaryEntry* e = nullptr; (e = av_dict_iterate(st->metadata, e));)
-				host.info(tag_group, readable_name(e->key), text(e->value));
+				host.tag(readable_name(e->key), text(e->key), text(e->value));
 			tag_stream = st;
 		}
 	}

@@ -71,7 +71,7 @@ void player::present_main() {
 	// The visualizer, and whether the renderer has a picture of it in place of a video frame
 	std::shared_ptr<plugin_visualizer> visualizer;
 	bool visual_shown = false;
-	av::frame_ptr visual_frame(av_frame_alloc());
+	video_frame visual_frame;
 
 	while (!m_quit) {
 		std::shared_ptr<session> s = current();
@@ -153,9 +153,9 @@ void player::present_main() {
 		} else if (visualizer) {
 			visualizer->hide();
 		}
-		if (visualize && !s->paused && visualizer->take_picture(visual_frame.get())) {
-			r->upload(visual_frame.get(), 0);
-			av_frame_unref(visual_frame.get());
+		if (visualize && !s->paused && visualizer->take_picture(visual_frame)) {
+			r->upload(visual_frame, 0);
+			visual_frame.clear();
 			visual_shown = true;
 			redraw = true;
 		}
@@ -280,7 +280,7 @@ double player::present(session& s, renderer* r, bool& redraw) {
 	}
 
 	for (;;) {
-		queued_frame* vp = s.video_frames.peek();
+		auto* vp = s.video_frames.peek();
 		if (!vp) {
 			check_ended(s);
 			return 0.1;
@@ -310,13 +310,15 @@ double player::present(session& s, renderer* r, bool& redraw) {
 				p.frame_timer = now;
 		}
 
+		// After an exact seek the first frame starts before the target it covers, which the position
+		// shows until it passes
 		if (!std::isnan(vp->pts))
-			s.video_clock.set(vp->pts, vp->serial);
+			s.video_clock.set_at(vp->pts, vp->serial, clock_time(), std::max(vp->pts, s.drop_before.load()));
 		s.external_clock.sync_to(s.video_clock, no_sync_threshold);
 
 		// Skip a frame that is already late for the next one
 		if (!immediate) {
-			queued_frame* next = s.video_frames.peek_next();
+			auto* next = s.video_frames.peek_next();
 			if (next && next->serial == vp->serial && now > p.frame_timer + frame_gap(vp->pts, vp->duration, next->pts, s.max_frame_duration) / speed) {
 				p.last_pts = vp->pts;
 				p.last_duration = vp->duration;

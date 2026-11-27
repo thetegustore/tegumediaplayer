@@ -9,6 +9,7 @@ void* open(const tegu::host*, const char*, tegu_media* media) {
 	media->duration = 1.0;
 	media->sample_rate = 48000;
 	media->channels = 2;
+	media->speakers = tegu::layouts::stereo.data();
 	return media;
 }
 

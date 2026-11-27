@@ -15,9 +15,9 @@ namespace {
 constexpr double default_display_peak = 1000;
 
 // Chromaticity in the units of DXGI_HDR_METADATA_HDR10
-void set_chromaticity(UINT16 (&out)[2], const AVCIExy& c) {
-	out[0] = UINT16(std::lround(av_q2d(c.x) * 50000));
-	out[1] = UINT16(std::lround(av_q2d(c.y) * 50000));
+void set_chromaticity(UINT16 (&out)[2], const h273::xy& c) {
+	out[0] = UINT16(std::lround(c.x * 50000));
+	out[1] = UINT16(std::lround(c.y * 50000));
 }
 
 }
@@ -58,7 +58,7 @@ void renderer::refresh_display() {
 bool renderer::apply_output() {
 	display_output wanted;
 	wanted.sdr_white = m_options.sdr_white;
-	if (m_options.hdr && m_hdr_possible && m_display_hdr && has_frame() && is_hdr(m_source.color.transfer)) {
+	if (m_options.hdr && m_hdr_possible && m_display_hdr && has_frame() && h273::is_hdr(m_source.color.transfer)) {
 		UINT support = 0;
 		if (SUCCEEDED(m_swap_chain->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020, &support)) && (support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) {
 			wanted.hdr = true;
@@ -74,12 +74,12 @@ bool renderer::apply_output() {
 	if (SUCCEEDED(m_swap_chain.As(&swap_chain4))) {
 		if (wanted.hdr) {
 			// Tone mapping keeps the output within the display's peak
-			const AVColorPrimariesDesc* bt2020 = av_csp_primaries_desc_from_id(AVCOL_PRI_BT2020);
+			h273::primaries_xy bt2020 = *h273::chromaticities(h273::primaries::bt2020);
 			DXGI_HDR_METADATA_HDR10 metadata = {};
-			set_chromaticity(metadata.RedPrimary, bt2020->prim.r);
-			set_chromaticity(metadata.GreenPrimary, bt2020->prim.g);
-			set_chromaticity(metadata.BluePrimary, bt2020->prim.b);
-			set_chromaticity(metadata.WhitePoint, bt2020->wp);
+			set_chromaticity(metadata.RedPrimary, bt2020.red);
+			set_chromaticity(metadata.GreenPrimary, bt2020.green);
+			set_chromaticity(metadata.BluePrimary, bt2020.blue);
+			set_chromaticity(metadata.WhitePoint, bt2020.white);
 			metadata.MaxMasteringLuminance = UINT(wanted.peak);
 			metadata.MaxContentLightLevel = UINT16(std::min(wanted.peak, 65535.0));
 			swap_chain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(metadata), &metadata);

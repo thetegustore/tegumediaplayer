@@ -127,7 +127,7 @@ bool renderer::lost() const {
 
 void renderer::clear() {
 	m_source.lay = layout::none;
-	av_frame_unref(m_shared_frame.get());
+	m_shared_frame.clear();
 	m_shared_views[0].Reset();
 	m_shared_views[1].Reset();
 	m_image = {};
@@ -347,8 +347,8 @@ bool renderer::has_frame() const {
 void renderer::display_size(double& width, double& height) const {
 	width = m_source.width;
 	height = m_source.height;
-	if (m_source.sample_aspect.num > 0 && m_source.sample_aspect.den > 0)
-		width *= av_q2d(m_source.sample_aspect);
+	if (m_source.pixel_aspect > 0)
+		width *= m_source.pixel_aspect;
 	if (m_source.rotation & 1)
 		std::swap(width, height);
 }

@@ -47,7 +47,7 @@ struct export_choices {
 	std::string format;                   // the ID of the format, empty before the first export
 	std::map<std::string, int> qualities; // the index of the quality last chosen for each format's ID
 	int sample_rate = 0;                  // in Hz, 0 for the source's
-	int channels = 0;                     // 0 for the source's
+	std::string layout;                   // the name of the speaker layout in tegu/layouts.h, empty for the source's
 	std::wstring folder;                  // that the last export went to, empty before the first
 
 	bool operator==(const export_choices&) const = default;

@@ -34,7 +34,7 @@ void saved_state_loads_back() {
 	values.playlist_width = 320;
 	values.playlist_columns = std::vector<playlist_column>{{"path", 300}, {"length"}};
 	values.visualizer = "milkdrop3";
-	values.last_export = {"flac", {{"flac", 1}, {"mp3", 4}}, 48000, 2, L"D:\\m\u00fasica"};
+	values.last_export = {"flac", {{"flac", 1}, {"mp3", 4}}, 48000, "5.1(side)", L"D:\\m\u00fasica"};
 	CHECK(app_state_file(folder.path / "state.json").save(values));
 	CHECK(app_state_file(folder.path / "state.json").load() == values);
 }
@@ -61,6 +61,22 @@ void export_choices_of_the_wrong_type_are_left_out() {
 	CHECK(choices.format.empty() && choices.sample_rate == 0);
 	const std::map<std::string, int> expected = {{"mp3", 2}};
 	CHECK(choices.qualities == expected);
+}
+
+// A state file from before layouts gives the channel count of a mix down, which becomes its layout
+void an_old_channel_count_becomes_a_layout() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "state.json";
+	const std::pair<const char*, const char*> counts[] = {{"0", ""}, {"1", "mono"}, {"2", "stereo"}};
+	for (const auto& [count, layout] : counts) {
+		write_text(path, std::string(R"({"export": {"channels": )") + count + "}}");
+		app_state_file file(path);
+		app_state values = file.load();
+		CHECK(values.last_export.layout == layout);
+		CHECK(file.save(values));
+		nlohmann::json exported = nlohmann::json::parse(read_text(path))["export"];
+		CHECK(!exported.contains("channels") && exported["layout"] == layout);
+	}
 }
 
 void window_without_area_is_left_out() {
@@ -109,6 +125,7 @@ int main() {
 		{"missing_file_gives_defaults", missing_file_gives_defaults},
 		{"saved_state_loads_back", saved_state_loads_back},
 		{"export_choices_of_the_wrong_type_are_left_out", export_choices_of_the_wrong_type_are_left_out},
+		{"an_old_channel_count_becomes_a_layout", an_old_channel_count_becomes_a_layout},
 		{"window_without_area_is_left_out", window_without_area_is_left_out},
 		{"saving_drops_a_kept_playlist", saving_drops_a_kept_playlist},
 		{"positions_without_a_path_or_time_are_left_out", positions_without_a_path_or_time_are_left_out},

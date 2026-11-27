@@ -49,6 +49,23 @@ video_format read_video_format(const record_reader& fields) {
 	return format;
 }
 
+// The speakers the media message names for the channels. A plugin built before speaker lists sends
+// a channel mask, where 0 means the usual layout. Without either, 1 channel is mono and 2 are stereo.
+speaker_layout read_speakers(const record_reader& fields, int channels) {
+	namespace f = msg::media_field;
+	speaker_layout speakers;
+	fields.each(f::speaker, value_type::integer, [&](const field_view& field) {
+		speakers.push_back(speaker_of_number(record_reader::int_of(field).value_or(-1)));
+	});
+	if (!speakers.empty())
+		return speakers.size() == size_t(channels) ? speakers : speaker_layout();
+	if (std::optional<int64_t> mask = fields.get_int(f::channel_mask)) {
+		speakers = speakers_of_mask(uint32_t(*mask));
+		return speakers.size() == size_t(channels) ? speakers : usual_layout(channels);
+	}
+	return channels <= 2 ? usual_layout(channels) : speaker_layout();
+}
+
 }
 
 plugin_media read_plugin_media(const record_reader& fields) {
@@ -57,11 +74,13 @@ plugin_media read_plugin_media(const record_reader& fields) {
 	media.duration = fields.get_number(f::duration).value_or(-1);
 	media.sample_rate = count(fields, f::sample_rate);
 	media.channels = count(fields, f::channels);
-	media.channel_mask = uint32_t(fields.get_int(f::channel_mask).value_or(0));
+	media.speakers = read_speakers(fields, media.channels);
 	media.audio_track_count = count(fields, f::audio_track_count);
 	media.width = count(fields, f::width);
 	media.height = count(fields, f::height);
 	media.format = read_video_format(fields);
+	double pixel_aspect = fields.get_number(f::pixel_aspect_ratio).value_or(1);
+	media.pixel_aspect = std::isfinite(pixel_aspect) && pixel_aspect >= 0.01 && pixel_aspect <= 100 ? pixel_aspect : 1;
 	media.rotation = int(fields.get_int(f::rotation).value_or(0) & 3);
 	media.color_primaries = color_code(fields.get_int(f::color_primaries).value_or(2));
 	media.color_transfer = color_code(fields.get_int(f::color_transfer).value_or(2));
@@ -120,7 +139,7 @@ bool plugin_file_messages::take(std::span<const uint8_t> bytes) {
 		return false;
 	}
 	case msg::info: {
-		info_field field = {text(f, msg::info_field::name), text(f, msg::info_field::value)};
+		info_field field = {text(f, msg::info_field::name), text(f, msg::info_field::value), text(f, msg::info_field::key)};
 		int64_t group = f.get_int(msg::info_field::group).value_or(-1);
 
 		// A value about one stream goes with that stream, if the group or the kind says what kind it is
@@ -248,7 +267,19 @@ media_info plugin_file_messages::info(const std::wstring& path, const std::strin
 		stream_info& audio = streams[index];
 		audio.index = index;
 		audio.kind = std::wstring(ui_string(s::audio_kind));
-		add_missing(audio, {{std::wstring(ui_string(s::sample_rate)), format_ui_string(s::hertz, media.sample_rate)}, {std::wstring(ui_string(s::channels)), std::to_wstring(media.channels)}}, m_audio);
+		std::vector<info_field> fields = {{std::wstring(ui_string(s::sample_rate)), format_ui_string(s::hertz, media.sample_rate)}, {std::wstring(ui_string(s::channels)), std::to_wstring(media.channels)}};
+		if (!media.speakers.empty())
+			fields.push_back({std::wstring(ui_string(s::speakers)), from_utf8(describe_layout(media.speakers))});
+
+		// Channels the player leaves silent, counted from 1
+		std::wstring silent;
+		for (size_t i = 0; i < media.speakers.size(); i++) {
+			if (!has_position(media.speakers[i]))
+				silent += (silent.empty() ? L"" : L", ") + std::to_wstring(i + 1);
+		}
+		if (!silent.empty())
+			fields.push_back({std::wstring(ui_string(s::silent_channels)), format_ui_string(s::no_speaker_position, silent)});
+		add_missing(audio, std::move(fields), m_audio);
 	}
 	if (media.width > 0) {
 		int index = video_stream();

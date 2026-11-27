@@ -105,7 +105,15 @@ struct fixture {
 		GetScrollInfo(window.page_area(), SB_VERT, &info);
 		return info;
 	}
-	std::vector<plugin_description> plugins = {openmpt(), plugin(L"chiptune.dll", "Chiptune", msg::visualizer)};
+	std::vector<plugin_description> plugins = {openmpt(), chiptune()};
+
+	// A visualizer that also encodes, and has a role of a newer player
+	static plugin_description chiptune() {
+		plugin_description p = plugin(L"chiptune.dll", "Chiptune", msg::visualizer);
+		p.roles.push_back(msg::encodes);
+		p.roles.push_back(1000);
+		return p;
+	}
 
 	// The control right after its label
 	HWND control_after(const wchar_t* label) const { return GetWindow(FindWindowExW(window.page_area(), nullptr, L"STATIC", label), GW_HWNDNEXT); }
@@ -277,7 +285,8 @@ void plugins_page_lists_plugins_and_remembered_files() {
 	HWND files = f.list_view(1);
 	CHECK(ListView_GetItemCount(plugins) == 2);
 	CHECK(f.cell(plugins, 0, 0) == L"OpenMPT" && f.cell(plugins, 0, 2) == ui_string(str::plugins_page::input_role) && f.cell(plugins, 0, 3) == L"xm");
-	CHECK(f.cell(plugins, 1, 2) == ui_string(str::plugins_page::visualizer_role) && f.cell(plugins, 1, 3).empty());
+	std::wstring roles = std::wstring(ui_string(str::plugins_page::visualizer_role)) + std::wstring(ui_string(str::common::list_separator)) + std::wstring(ui_string(str::plugins_page::encoder_role));
+	CHECK(f.cell(plugins, 1, 2) == roles && f.cell(plugins, 1, 3).empty());
 	CHECK(ListView_GetCheckState(plugins, 0) && !ListView_GetCheckState(plugins, 1));
 	CHECK(ListView_GetItemCount(files) == 2);
 	CHECK(f.cell(files, 0, 0) == L".xm" && f.cell(files, 0, 1) == L"OpenMPT");
@@ -463,6 +472,7 @@ void save_keeps_every_setting() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
+	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"xm", "openmpt"}};

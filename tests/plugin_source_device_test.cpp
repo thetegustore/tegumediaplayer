@@ -37,11 +37,11 @@ ComPtr<ID3D11Device> new_device() {
 }
 
 // The device of a frame on the GPU, which for a plugin's frame is the device of its texture
-ID3D11Device* frame_device(const AVFrame* frame) {
-	if (frame->format != AV_PIX_FMT_D3D11 || frame->hw_frames_ctx)
+ID3D11Device* frame_device(const video_frame& frame) {
+	if (!frame.format.gpu || !frame.texture)
 		return nullptr;
 	ComPtr<ID3D11Device> device;
-	reinterpret_cast<ID3D11Texture2D*>(frame->data[0])->GetDevice(&device);
+	frame.texture->GetDevice(&device);
 	return device.Get(); // the texture keeps its device
 }
 
@@ -88,7 +88,7 @@ struct fixture {
 	// Returns false when none does within the time.
 	bool frame_arrives_on(ID3D11Device* device, double seconds) {
 		for (int i = 0; i < int(seconds * 100); i++) {
-			while (queued_frame* f = s->video_frames.peek()) {
+			while (auto* f = s->video_frames.peek()) {
 				bool found = f->serial == s->video_serial && frame_device(f->frame) == device;
 				s->video_frames.pop();
 				if (found)
