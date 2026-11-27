@@ -43,6 +43,7 @@ struct device_host final : source_host {
 	bool hardware_decoding() const override { return true; }
 	bool repeat() const override { return false; }
 	void audio_started(session&) override {}
+	double audio_frame_seconds() const override { return 0; }
 	void flush_audio_output() override {}
 	void notify() override {}
 	void wake_presenter() override {}

@@ -25,7 +25,9 @@ public:
 	void set_paused(bool paused) override;
 	void flush() override;
 	void set_device(const std::wstring& id) override;
+	void set_buffer_length(double seconds) override;
 	format playing_format() const override;
+	double largest_request() const override;
 
 private:
 	class device_notifier;
@@ -33,11 +35,17 @@ private:
 	void thread_main();
 	void request(std::atomic<bool>& flag);
 	std::wstring device_id();
-	void set_playing_format(const format& fmt);
+	double buffer_length();
+	void set_playing(const format& fmt, double largest_request);
 
 	mutable std::mutex m_device_mutex;
 	std::wstring m_device_id; // empty for the default device
-	format m_playing_format;  // of the device the output thread has open
+	double m_buffer_length = default_buffer_milliseconds / 1000.0; // seconds asked of the device
+
+	// Of the device the output thread has open. The output asks for its whole buffer at most, which
+	// the player reads for each audio frame a source queues.
+	format m_playing_format;
+	std::atomic<double> m_largest_request = 0;
 
 	std::thread m_thread;
 	HANDLE m_wake = nullptr;

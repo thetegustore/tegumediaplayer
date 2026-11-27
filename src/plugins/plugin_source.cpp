@@ -1,5 +1,6 @@
 #include "plugins/plugin_source.hpp"
 
+#include "player/audio_frame_merger.hpp"
 #include "player/folder_cover.hpp"
 #include "player/video_seek_skip.hpp"
 #include "plugins/plugin_media_info.hpp"
@@ -343,6 +344,7 @@ void plugin_source::stop_receivers() {
 void plugin_source::receive_audio() {
 	session& s = m_session;
 	av::frame_ptr frame(av_frame_alloc());
+	audio_frame_merger merger(s.audio_frames, [this] { return m_host.audio_frame_seconds(); });
 	for (;;) {
 		HANDLE handles[] = {m_audio->filled_slots(), m_wake, m_stop};
 		if (WaitForMultipleObjects(3, handles, FALSE, INFINITE) != WAIT_OBJECT_0)
@@ -355,6 +357,8 @@ void plugin_source::receive_audio() {
 		}
 		if (slot->end) {
 			m_audio->release();
+			if (!merger.flush())
+				return;
 			s.audio_finished = serial;
 			m_host.wake_presenter();
 			continue;
@@ -362,6 +366,8 @@ void plugin_source::receive_audio() {
 		take_loop(slot->loop);
 		if (reached_end(slot->loop, slot->time)) {
 			m_audio->release();
+			if (!merger.flush())
+				return;
 			s.audio_finished = serial;
 			m_host.wake_presenter();
 			continue;
@@ -379,7 +385,6 @@ void plugin_source::receive_audio() {
 		if (copied)
 			std::memcpy(frame->data[0], slot + 1, size_t(slot->frames) * channels * sizeof(float));
 		double time = slot->time;
-		double duration = slot->sample_rate > 0 ? double(slot->frames) / slot->sample_rate : 0;
 		m_audio->release();
 		if (!copied) {
 			av_frame_unref(frame.get());
@@ -387,7 +392,7 @@ void plugin_source::receive_audio() {
 		}
 
 		s.stats.audio_decoded++;
-		if (!s.audio_frames.put(frame.get(), serial, time, duration))
+		if (!merger.put(frame.get(), serial, time))
 			return;
 	}
 }

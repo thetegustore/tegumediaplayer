@@ -38,8 +38,27 @@ void resampler_rates(int in_rate, int out_rate, double speed, int& resampler_in,
 	}
 }
 
+// Whether the resampler was set up for the frame's format, the output format and the speed
+bool resampler_matches(const audio_output_state& a, const AVFrame* frame, const audio_output::format& fmt, double speed) {
+	return a.swr && a.in_format == frame->format && a.in_rate == frame->sample_rate && av_channel_layout_compare(&a.in_layout, &frame->ch_layout) == 0 && a.out == fmt && a.speed == speed;
+}
+
+// Puts the samples the resampler still holds into the buffer, which then plays from the next input
+// time, as each resampled slice plays from the time of its input. Returns whether it held any.
+bool flush_resampler(audio_output_state& a, const audio_output::format& fmt) {
+	int capacity = swr_get_out_samples(a.swr.get(), 0);
+	a.buffer.resize(size_t(std::max(capacity, 0)) * size_t(fmt.channels));
+	auto* dst = reinterpret_cast<uint8_t*>(a.buffer.data());
+	int n = capacity > 0 ? swr_convert(a.swr.get(), &dst, capacity, nullptr, 0) : 0;
+	if (n <= 0)
+		return false;
+	a.count = uint32_t(n);
+	a.pts = a.next_pts;
+	return true;
+}
+
 bool configure_resampler(audio_output_state& a, const AVFrame* frame, const audio_output::format& fmt, double speed) {
-	if (a.swr && a.in_format == frame->format && a.in_rate == frame->sample_rate && av_channel_layout_compare(&a.in_layout, &frame->ch_layout) == 0 && a.out == fmt && a.speed == speed)
+	if (resampler_matches(a, frame, fmt, speed))
 		return true;
 
 	a.swr.reset();
@@ -131,15 +150,8 @@ bool player::drain_resampler(session& s, const audio_output::format& fmt) {
 		return false;
 	if (a.serial == serial && a.swr && !a.resampler_drained) {
 		a.resampler_drained = true;
-		int capacity = swr_get_out_samples(a.swr.get(), 0);
-		a.buffer.resize(size_t(std::max(capacity, 0)) * size_t(fmt.channels));
-		auto* dst = reinterpret_cast<uint8_t*>(a.buffer.data());
-		int n = capacity > 0 ? swr_convert(a.swr.get(), &dst, capacity, nullptr, 0) : 0;
-		if (n > 0) {
-			a.count = uint32_t(n);
-			a.pts = a.next_pts;
+		if (flush_resampler(a, fmt))
 			return true;
-		}
 	}
 
 	// A stream that ended without a sample, such as after a seek to its end, has nothing to play out
@@ -171,9 +183,19 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.resampler_drained = false;
 		}
 
+		// A resampler for another speed or input format first plays out what the old one holds, or
+		// those samples would be skipped
 		AVFrame* frame = q->frame;
+		double speed = m_speed;
+		if (a.swr && a.out == fmt && !resampler_matches(a, frame, fmt, speed)) {
+			bool held = flush_resampler(a, fmt);
+			a.swr.reset();
+			if (held)
+				return true;
+		}
+
 		int remaining = frame->nb_samples - q->consumed;
-		if (remaining <= 0 || frame->sample_rate <= 0 || !configure_resampler(a, frame, fmt, m_speed)) {
+		if (remaining <= 0 || frame->sample_rate <= 0 || !configure_resampler(a, frame, fmt, speed)) {
 			s.audio_frames.pop();
 			continue;
 		}

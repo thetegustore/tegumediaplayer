@@ -31,6 +31,9 @@ endfunction()
 
 # A test of a plugin's part, tests/<subject>_test.cpp, linked with the library
 function(tegu_plugin_part_test subject library)
+	if(NOT TEGU_TESTS)
+		return()
+	endif()
 	add_executable(${subject}_test "${CMAKE_SOURCE_DIR}/tests/${subject}_test.cpp" "${CMAKE_SOURCE_DIR}/res/app.manifest")
 	tegu_target_defaults(${subject}_test)
 	target_include_directories(${subject}_test PRIVATE "${CMAKE_SOURCE_DIR}/tests")
@@ -41,6 +44,9 @@ endfunction()
 
 # The plugin as the player runs it, tests/<name>_plugin_test.cpp
 function(tegu_plugin_test name)
+	if(NOT TEGU_TESTS)
+		return()
+	endif()
 	add_executable(${name}_plugin_test "${CMAKE_SOURCE_DIR}/tests/${name}_plugin_test.cpp" "${CMAKE_SOURCE_DIR}/res/app.manifest")
 	tegu_target_defaults(${name}_plugin_test)
 	target_include_directories(${name}_plugin_test PRIVATE "${CMAKE_SOURCE_DIR}/tests")

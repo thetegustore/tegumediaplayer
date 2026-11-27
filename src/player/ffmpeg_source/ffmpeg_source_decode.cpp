@@ -2,6 +2,7 @@
 
 #include "player/ffmpeg_source/ffmpeg_source.hpp"
 
+#include "player/audio_frame_merger.hpp"
 #include "player/video_seek_skip.hpp"
 
 #include <string>
@@ -101,6 +102,7 @@ void ffmpeg_source::audio_decode_main() {
 	session& s = m_session;
 	AVRational time_base = m_audio_stream->time_base;
 	av::frame_ptr frame(av_frame_alloc());
+	audio_frame_merger merger(s.audio_frames, [this] { return m_host.audio_frame_seconds(); });
 	int serial = -1;
 	double drop_until = NAN;
 
@@ -113,6 +115,8 @@ void ffmpeg_source::audio_decode_main() {
 			drop_until = s.drop_before;
 		}
 		if (r == decoder::result::end) {
+			if (!merger.flush())
+				break;
 			s.audio_finished = serial;
 			m_host.wake_presenter();
 			continue;
@@ -137,12 +141,14 @@ void ffmpeg_source::audio_decode_main() {
 		// Past the end that repeat turning off set, the stream is done, though the file goes on
 		if (s.past_end(pts)) {
 			av_frame_unref(frame.get());
+			if (!merger.flush())
+				break;
 			s.audio_finished = serial;
 			m_host.wake_presenter();
 			continue;
 		}
 
-		if (!s.audio_frames.put(frame.get(), serial, pts, duration))
+		if (!merger.put(frame.get(), serial, pts))
 			break;
 	}
 }

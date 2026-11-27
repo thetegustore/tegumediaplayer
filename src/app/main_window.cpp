@@ -497,6 +497,7 @@ void main_window::apply_settings() {
 	m_describer->set_file_handlers(m_settings.file_handlers);
 	m_player->set_limiter(m_settings.limiter);
 	m_player->set_audio_device(m_settings.audio_device);
+	m_player->set_audio_buffer(m_settings.audio_buffer / 1000.0);
 	m_player->set_audio_languages(m_settings.audio_languages);
 	m_player->set_hardware_decoding(m_settings.hardware_decoding);
 	m_player->set_video_options(m_settings.video);

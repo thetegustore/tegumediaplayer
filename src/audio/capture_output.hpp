@@ -28,6 +28,7 @@ public:
 	void set_paused(bool paused) override;
 	void flush() override;
 	format playing_format() const override { return m_format; }
+	double largest_request() const override;
 
 	// Keeps every sample taken from the source from now until the samples are taken back
 	void start_recording();

@@ -24,6 +24,10 @@ public:
 	// An audio stream started, so the audio output should play the session's audio frames.
 	virtual void audio_started(session& s) = 0;
 
+	// The shortest an audio frame in the queue should last, in seconds. A source merges shorter
+	// decoded frames up to this length before it queues them.
+	virtual double audio_frame_seconds() const = 0;
+
 	// Discards the audio the output still holds, such as for a seek.
 	virtual void flush_audio_output() = 0;
 

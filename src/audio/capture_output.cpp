@@ -38,6 +38,10 @@ void capture_output::flush() {
 	m_buffer.clear();
 }
 
+double capture_output::largest_request() const {
+	return double(m_buffer_frames) / m_format.sample_rate + std::chrono::duration<double>(period).count();
+}
+
 void capture_output::start_recording() {
 	std::lock_guard lock(m_mutex);
 	m_recorded.clear();

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace tegu;
 
@@ -68,6 +69,42 @@ void audio_plays_without_gaps_at_another_speed() {
 		CHECK(p.loudest > 0.01f);
 		CHECK(p.stats.audio_gaps == 0);
 	}
+}
+
+// The largest difference between neighboring samples of the first of two channels
+float largest_step(const std::vector<float>& samples) {
+	float largest = 0;
+	for (size_t i = 2; i < samples.size(); i += 2)
+		largest = std::max(largest, std::fabs(samples[i] - samples[i - 2]));
+	return largest;
+}
+
+// The media's tone goes on smoothly through changes of speed, with no samples skipped
+void a_change_of_speed_skips_no_audio() {
+	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	{
+		auto output = std::make_unique<capture_output>(audio_output::format{48000, 2, 3});
+		capture_output* audio = output.get();
+		player p(window, window, std::move(output));
+		p.open(media);
+		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
+			Sleep(10);
+		audio->start_recording();
+		Sleep(200);
+		float steady = largest_step(audio->stop_recording());
+
+		audio->start_recording();
+		for (double speed : {1.25, 1.0, 0.8, 1.0, 1.25, 1.0, 0.8, 1.0}) {
+			p.set_speed(speed);
+			Sleep(80);
+		}
+		float changing = largest_step(audio->stop_recording());
+
+		// The tone's own steps grow with its pitch, to 1.25 times
+		CHECK(steady > 0.001f);
+		CHECK(changing < 1.5f * steady);
+	}
+	DestroyWindow(window);
 }
 
 // Seconds from one position to a later one, in media that repeats every period seconds
@@ -145,6 +182,7 @@ int wmain(int argc, wchar_t** argv) {
 	const test::test_case tests[] = {
 		{"the_position_follows_the_speed", the_position_follows_the_speed},
 		{"audio_plays_without_gaps_at_another_speed", audio_plays_without_gaps_at_another_speed},
+		{"a_change_of_speed_skips_no_audio", a_change_of_speed_skips_no_audio},
 		{"a_change_from_a_very_low_speed_is_heard_at_once", a_change_from_a_very_low_speed_is_heard_at_once},
 		{"video_catches_up_after_a_very_high_speed", video_catches_up_after_a_very_high_speed},
 		{"a_speed_that_isnt_above_0_is_ignored", a_speed_that_isnt_above_0_is_ignored},

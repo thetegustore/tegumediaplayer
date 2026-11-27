@@ -144,6 +144,10 @@ public:
 	// while the device is missing
 	void set_audio_device(const std::wstring& id);
 
+	// Asks the audio device for a buffer this many seconds long. A change restarts the output, and
+	// the device may give a longer buffer.
+	void set_audio_buffer(double seconds);
+
 	// Language tags, such as "jpn", in order of preference. Opening a file starts on the first audio
 	// track tagged with one of them, else on the track the source picks.
 	void set_audio_languages(std::vector<std::string> languages);
@@ -216,6 +220,7 @@ private:
 	ID3D11Device* wait_for_device(const session& s) override;
 	bool hardware_decoding() const override { return m_hardware_decoding; }
 	void audio_started(session& s) override;
+	double audio_frame_seconds() const override;
 	void flush_audio_output() override;
 	void notify() override;
 	void wake_presenter() override;

@@ -35,6 +35,7 @@ public:
 		m_rows.create(window);
 		m_rows.add_heading(ui_string(s::output_heading).data());
 		m_device = m_rows.add_choice(ui_string(s::device_label).data(), names);
+		m_buffer = m_rows.add_number(ui_string(s::buffer_label).data(), audio_buffer_range, ui_string(s::milliseconds_unit).data());
 		m_rows.add_heading(ui_string(s::volume_heading).data());
 		m_volume_step = m_rows.add_number(ui_string(s::step_label).data(), volume_step_range, ui_string(s::percent_unit).data());
 		m_remember_volume = m_rows.add_check(ui_string(s::remember_volume).data());
@@ -55,6 +56,7 @@ public:
 		}
 		select(m_device, int(it - m_device_ids.begin()));
 
+		set_number(m_buffer, values.audio_buffer);
 		set_number(m_volume_step, values.volume_step);
 		set_checked(m_remember_volume, values.remember_volume);
 		set_checked(m_limiter, values.limiter);
@@ -68,6 +70,7 @@ public:
 	void store(settings& values) const override {
 		int device = selected(m_device);
 		values.audio_device = device >= 0 && size_t(device) < m_device_ids.size() ? m_device_ids[size_t(device)] : L"";
+		values.audio_buffer = number(m_buffer);
 		values.volume_step = number(m_volume_step);
 		values.remember_volume = checked(m_remember_volume);
 		values.limiter = checked(m_limiter);
@@ -90,6 +93,7 @@ private:
 	option_rows m_rows;
 	std::vector<std::wstring> m_device_ids; // in the order of the device list
 	HWND m_device = nullptr;
+	HWND m_buffer = nullptr;
 	HWND m_volume_step = nullptr;
 	HWND m_remember_volume = nullptr;
 	HWND m_limiter = nullptr;

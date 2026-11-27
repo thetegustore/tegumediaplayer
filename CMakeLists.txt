@@ -233,6 +233,7 @@ add_library(tegu_core STATIC
 	src/export/formats/wav.cpp
 	src/export/formats/wavpack.cpp
 	src/export/plugin_pcm_source.cpp
+	src/player/audio_frame_merger.cpp
 	src/player/clock.cpp
 	src/player/ffmpeg_source/decoder.cpp
 	src/player/ffmpeg_source/describe_media.cpp
@@ -369,16 +370,21 @@ target_link_libraries(tegumediaplayer PRIVATE tegu_app delayimp)
 list(TRANSFORM ffmpeg_dlls PREPEND "/DELAYLOAD:" OUTPUT_VARIABLE delayload_options)
 target_link_options(tegumediaplayer PRIVATE ${delayload_options})
 
-# Seek and open timings through the player's public interface
-add_executable(tegu_seek_bench bench/seek_bench.cpp bench/memory_report.cpp bench/reference_audio.cpp res/app.manifest)
-tegu_target_defaults(tegu_seek_bench)
-target_link_libraries(tegu_seek_bench PRIVATE tegu_app winmm psapi)
-target_include_directories(tegu_seek_bench PRIVATE bench)
+option(TEGU_TESTS "Build the tests and the benchmarks" ON)
+set(programs tegumediaplayer)
+if(TEGU_TESTS)
+	# Seek and open timings through the player's public interface
+	add_executable(tegu_seek_bench bench/seek_bench.cpp bench/memory_report.cpp bench/reference_audio.cpp res/app.manifest)
+	tegu_target_defaults(tegu_seek_bench)
+	target_link_libraries(tegu_seek_bench PRIVATE tegu_app winmm psapi)
+	target_include_directories(tegu_seek_bench PRIVATE bench)
 
-# Draws the control bar into a PNG file from a hidden window
-add_executable(tegu_bar_snapshot bench/bar_snapshot.cpp res/app.manifest)
-tegu_target_defaults(tegu_bar_snapshot)
-target_link_libraries(tegu_bar_snapshot PRIVATE tegu_app)
+	# Draws the control bar into a PNG file from a hidden window
+	add_executable(tegu_bar_snapshot bench/bar_snapshot.cpp res/app.manifest)
+	tegu_target_defaults(tegu_bar_snapshot)
+	target_link_libraries(tegu_bar_snapshot PRIVATE tegu_app)
+	list(APPEND programs tegu_seek_bench tegu_bar_snapshot)
+endif()
 
 # What a distribution holds: the player, the FFmpeg DLLs and the licenses of what it uses. The plugin
 # SDK holds the same in its bin folder.
@@ -440,107 +446,12 @@ else()
 	endif()
 endif()
 
-# Tests run without showing any window
-enable_testing()
-set(programs tegumediaplayer tegu_seek_bench tegu_bar_snapshot)
-foreach(subject IN ITEMS about_window app_state app_state_file audio_tap chroma_siting clock control_bar dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resource_text settings_file shared_texture text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
-	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
-	tegu_target_defaults(${subject}_test)
-	target_include_directories(${subject}_test PRIVATE tests)
-	target_link_libraries(${subject}_test PRIVATE tegu_app)
-	add_test(NAME ${subject} COMMAND ${subject}_test)
-	list(APPEND programs ${subject}_test)
-endforeach()
-# These read the icon or the license texts from the program's resources
-foreach(target IN ITEMS about_window_test media_info_window_test resource_text_test)
-	target_sources(${target} PRIVATE res/app.rc "${generated_dir}/licenses.rc")
-	target_include_directories(${target} PRIVATE "${generated_dir}" res)
-endforeach()
-# Strings of its own, after the player's, for the characters and placeholders the player's lack
-tegu_string_table("${CMAKE_SOURCE_DIR}/tests/strings" 60000 "${strings_dir}/test_strings.rc" "${strings_dir}/test_strings.hpp")
-target_sources(ui_string_test PRIVATE "${strings_dir}/test_strings.rc")
-add_executable(player_close_test tests/player_close_test.cpp res/app.manifest)
-tegu_target_defaults(player_close_test)
-target_include_directories(player_close_test PRIVATE tests)
-target_link_libraries(player_close_test PRIVATE tegu_core winmm)
-add_test(NAME player_close COMMAND player_close_test "${CMAKE_SOURCE_DIR}/tests/media/short.mkv")
-list(APPEND programs player_close_test)
-add_executable(player_end_test tests/player_end_test.cpp res/app.manifest)
-tegu_target_defaults(player_end_test)
-target_include_directories(player_end_test PRIVATE tests)
-target_link_libraries(player_end_test PRIVATE tegu_core)
-add_test(NAME player_end COMMAND player_end_test)
-list(APPEND programs player_end_test)
-foreach(subject IN ITEMS player_picture player_speed player_start player_statistics)
-	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
-	tegu_target_defaults(${subject}_test)
-	target_include_directories(${subject}_test PRIVATE tests)
-	target_link_libraries(${subject}_test PRIVATE tegu_core)
-	add_test(NAME ${subject} COMMAND ${subject}_test "${CMAKE_SOURCE_DIR}/tests/media/short.mkv")
-	list(APPEND programs ${subject}_test)
-endforeach()
-# A plugin for the tests, alone in its folder so the tests can look for plugins there. It builds
-# through the SDK's CMake package, as plugins outside this project do.
+# The SDK's CMake package, which the bundled plugins and the tests' plugins build through
 include(cmake/tegu-config.cmake)
-tegu_add_plugin(tegu_test_plugin tests/plugins/test_plugin.cpp)
-tegu_target_defaults(tegu_test_plugin)
-target_link_libraries(tegu_test_plugin PRIVATE d3d11)
-set_target_properties(tegu_test_plugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_plugins")
-foreach(subject IN ITEMS plugin_catalog plugin_export plugin_player plugin_source_device)
-	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
-	tegu_target_defaults(${subject}_test)
-	target_include_directories(${subject}_test PRIVATE tests)
-	target_link_libraries(${subject}_test PRIVATE tegu_core)
-	add_dependencies(${subject}_test tegu_test_plugin)
-	add_test(NAME ${subject} COMMAND ${subject}_test "$<TARGET_FILE_DIR:tegu_test_plugin>")
-	list(APPEND programs ${subject}_test)
-endforeach()
-# A visualizer for the tests, in a folder of its own, so the tests of plugins that play files find
-# only those
-tegu_add_plugin(tegu_test_visualizer tests/plugins/test_visualizer.cpp)
-tegu_target_defaults(tegu_test_visualizer)
-target_link_libraries(tegu_test_visualizer PRIVATE d3d11)
-set_target_properties(tegu_test_visualizer PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_visualizers")
-add_executable(plugin_visualizer_test tests/plugin_visualizer_test.cpp res/app.manifest)
-tegu_target_defaults(plugin_visualizer_test)
-target_include_directories(plugin_visualizer_test PRIVATE tests)
-target_link_libraries(plugin_visualizer_test PRIVATE tegu_core)
-add_dependencies(plugin_visualizer_test tegu_test_plugin tegu_test_visualizer)
-add_test(NAME plugin_visualizer COMMAND plugin_visualizer_test "$<TARGET_FILE_DIR:tegu_test_plugin>" "$<TARGET_FILE_DIR:tegu_test_visualizer>")
-list(APPEND programs plugin_visualizer_test)
-add_executable(media_info_test tests/media_info_test.cpp res/app.manifest)
-tegu_target_defaults(media_info_test)
-target_include_directories(media_info_test PRIVATE tests)
-target_link_libraries(media_info_test PRIVATE tegu_core)
-add_test(NAME media_info COMMAND media_info_test "${CMAKE_SOURCE_DIR}/tests/media/short.mkv" "${CMAKE_SOURCE_DIR}/tests/media/tagged.m4a" "${CMAKE_SOURCE_DIR}/tests/media/tagged.opus")
-list(APPEND programs media_info_test)
-add_executable(audio_export_test tests/audio_export_test.cpp res/app.manifest)
-tegu_target_defaults(audio_export_test)
-target_include_directories(audio_export_test PRIVATE tests)
-target_link_libraries(audio_export_test PRIVATE tegu_core)
-add_test(NAME audio_export COMMAND audio_export_test "${CMAKE_SOURCE_DIR}/tests/media")
-list(APPEND programs audio_export_test)
-add_executable(media_describer_test tests/media_describer_test.cpp res/app.manifest)
-tegu_target_defaults(media_describer_test)
-target_include_directories(media_describer_test PRIVATE tests)
-target_link_libraries(media_describer_test PRIVATE tegu_core)
-add_dependencies(media_describer_test tegu_test_plugin)
-add_test(NAME media_describer COMMAND media_describer_test "$<TARGET_FILE_DIR:tegu_test_plugin>" "${CMAKE_SOURCE_DIR}/tests/media")
-list(APPEND programs media_describer_test)
 
-# The SDK's template plugin, built as a plugin author builds it and then played
-set(sdk_template_build "${CMAKE_BINARY_DIR}/sdk_template")
-add_test(NAME sdk_template_build COMMAND ${CMAKE_COMMAND}
-	"-DSOURCE=${CMAKE_SOURCE_DIR}/sdk/template" "-DBUILD=${sdk_template_build}" "-DSDK=${CMAKE_SOURCE_DIR}/cmake" "-DCOMPILER=${CMAKE_CXX_COMPILER}"
-	-P "${CMAKE_SOURCE_DIR}/tests/support/build_sdk_template.cmake")
-set_tests_properties(sdk_template_build PROPERTIES FIXTURES_SETUP sdk_template)
-add_executable(sdk_template_test tests/sdk_template_test.cpp res/app.manifest)
-tegu_target_defaults(sdk_template_test)
-target_include_directories(sdk_template_test PRIVATE tests)
-target_link_libraries(sdk_template_test PRIVATE tegu_core)
-add_test(NAME sdk_template COMMAND sdk_template_test "${sdk_template_build}")
-set_tests_properties(sdk_template PROPERTIES FIXTURES_REQUIRED sdk_template)
-list(APPEND programs sdk_template_test)
+if(TEGU_TESTS)
+	include(tests/tests.cmake)
+endif()
 
 # Every program gets the FFmpeg DLLs next to it, and sanitized ones the AddressSanitizer runtime
 if(TEGU_SANITIZE)

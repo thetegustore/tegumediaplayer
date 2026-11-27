@@ -6,6 +6,10 @@
 
 namespace tegu {
 
+// The device buffer an output asks for until it is set. Pausing, seeking and volume changes are
+// heard after at most the buffer's length.
+inline constexpr int default_buffer_milliseconds = 40;
+
 // Where the player's audio goes. An output asks its source for interleaved 32-bit float samples on
 // a thread of its own, at the pace it plays them.
 class audio_output {
@@ -37,6 +41,14 @@ public:
 	// The format the output plays now, the same one it passes to its source. All zero while it has
 	// no device open.
 	virtual format playing_format() const = 0;
+
+	// The most seconds of audio the output asks its source for in one call, such as to fill its
+	// whole buffer after a flush. 0 while it has no device open.
+	virtual double largest_request() const = 0;
+
+	// Asks the device for a buffer this many seconds long. The device may give a longer one. Outputs
+	// that don't play on a device ignore it.
+	virtual void set_buffer_length(double /*seconds*/) {}
 
 	// Plays on the device with this endpoint ID, or on the default device for an empty ID or while
 	// the device is missing. Outputs that don't play on a device ignore it.

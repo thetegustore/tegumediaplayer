@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 using Microsoft::WRL::ComPtr;
@@ -14,10 +15,6 @@ using Microsoft::WRL::ComPtr;
 namespace tegu {
 
 namespace {
-
-// Device buffer length in 100 ns units. Pausing, seeking and volume changes are heard after at
-// most this much audio.
-constexpr REFERENCE_TIME buffer_duration = 400'000;
 
 struct open_device {
 	ComPtr<IAudioClient> client;
@@ -48,7 +45,7 @@ double unplayed_seconds(const open_device& dev, UINT64 written, UINT32 padding) 
 }
 
 // The device with the ID while it is plugged in and working, else the default device
-bool open_endpoint(IMMDeviceEnumerator* enumerator, const std::wstring& id, HANDLE buffer_event, open_device& out) {
+bool open_endpoint(IMMDeviceEnumerator* enumerator, const std::wstring& id, double buffer_length, HANDLE buffer_event, open_device& out) {
 	ComPtr<IMMDevice> device;
 	DWORD state = 0;
 	if (!id.empty() && (FAILED(enumerator->GetDevice(id.c_str(), &device)) || FAILED(device->GetState(&state)) || state != DEVICE_STATE_ACTIVE))
@@ -79,6 +76,7 @@ bool open_endpoint(IMMDeviceEnumerator* enumerator, const std::wstring& id, HAND
 	CoTaskMemFree(mix);
 
 	DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+	REFERENCE_TIME buffer_duration = std::llround(buffer_length * 1e7); // in 100 ns units
 	if (FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, buffer_duration, 0, &wf.Format, nullptr)))
 		return false;
 	if (FAILED(client->SetEventHandle(buffer_event)))
@@ -173,9 +171,24 @@ void wasapi_output::set_device(const std::wstring& id) {
 	request(m_reopen);
 }
 
+void wasapi_output::set_buffer_length(double seconds) {
+	{
+		std::lock_guard lock(m_device_mutex);
+		if (seconds == m_buffer_length)
+			return;
+		m_buffer_length = seconds;
+	}
+	request(m_reopen);
+}
+
 std::wstring wasapi_output::device_id() {
 	std::lock_guard lock(m_device_mutex);
 	return m_device_id;
+}
+
+double wasapi_output::buffer_length() {
+	std::lock_guard lock(m_device_mutex);
+	return m_buffer_length;
 }
 
 audio_output::format wasapi_output::playing_format() const {
@@ -183,9 +196,14 @@ audio_output::format wasapi_output::playing_format() const {
 	return m_playing_format;
 }
 
-void wasapi_output::set_playing_format(const format& fmt) {
+double wasapi_output::largest_request() const {
+	return m_largest_request;
+}
+
+void wasapi_output::set_playing(const format& fmt, double largest_request) {
 	std::lock_guard lock(m_device_mutex);
 	m_playing_format = fmt;
+	m_largest_request = largest_request;
 }
 
 void wasapi_output::request(std::atomic<bool>& flag) {
@@ -209,12 +227,12 @@ void wasapi_output::thread_main() {
 	while (!m_quit) {
 		open_device dev;
 		m_reopen = false;
-		if (!enumerator || !open_endpoint(enumerator.Get(), device_id(), buffer_event, dev)) {
+		if (!enumerator || !open_endpoint(enumerator.Get(), device_id(), buffer_length(), buffer_event, dev)) {
 			// No usable device right now, so try again later or when the devices change
 			WaitForSingleObject(m_wake, 1000);
 			continue;
 		}
-		set_playing_format(dev.fmt);
+		set_playing(dev.fmt, double(dev.buffer_frames) / dev.fmt.sample_rate);
 
 		bool running = false;
 		UINT64 written = 0; // frames since the clock's position was last reset
@@ -268,7 +286,7 @@ void wasapi_output::thread_main() {
 		}
 		if (running)
 			dev.client->Stop();
-		set_playing_format({});
+		set_playing({}, 0);
 	}
 
 	CloseHandle(buffer_event);

@@ -436,6 +436,14 @@ void player::set_audio_device(const std::wstring& id) {
 	m_audio->set_device(id);
 }
 
+void player::set_audio_buffer(double seconds) {
+	m_audio->set_buffer_length(seconds);
+}
+
+double player::audio_frame_seconds() const {
+	return audio_queue_requests * m_audio->largest_request() * m_speed / audio_queue_frames;
+}
+
 void player::set_audio_languages(std::vector<std::string> languages) {
 	std::lock_guard lock(m_options_mutex);
 	m_audio_languages = std::move(languages);
