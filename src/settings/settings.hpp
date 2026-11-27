@@ -69,7 +69,6 @@ struct settings {
 
 	// Video
 	video_options video;
-	bool hardware_decoding = true;
 
 	// Audio
 	std::wstring audio_device; // endpoint ID, empty for the default device

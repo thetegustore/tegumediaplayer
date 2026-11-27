@@ -1,7 +1,5 @@
 #include "player/media_describer.hpp"
 
-#include "ffmpeg/ffmpeg.hpp"
-#include "player/ffmpeg_source/describe_media.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "util/utf8.hpp"
 
@@ -11,15 +9,6 @@
 #include <cstring>
 
 namespace tegu {
-
-namespace {
-
-// FFmpeg stops waiting on a file when the describer is destroyed
-int interrupt_callback(void* opaque) {
-	return WaitForSingleObject(static_cast<HANDLE>(opaque), 0) == WAIT_OBJECT_0 ? 1 : 0;
-}
-
-}
 
 media_describer::media_describer(HWND notify_window, UINT message, std::filesystem::path host_executable, plugin_timeouts timeouts)
 	: m_notify(notify_window), m_message(message), m_host_executable(std::move(host_executable)), m_timeouts(timeouts) {
@@ -117,8 +106,6 @@ media_describer::description media_describer::describe(const std::wstring& path)
 		remembered = m_remembered;
 	}
 	std::string handler = settled_handler(claiming_handlers(plugins, path, read_file_header(path)), remembered, path);
-	if (handler == ffmpeg_id)
-		return describe_with_ffmpeg(path);
 	auto plugin = std::find_if(plugins.begin(), plugins.end(), [&](const plugin_description& p) { return plugin_id(p) == handler; });
 	if (handler.empty() || plugin == plugins.end())
 		return {path};
@@ -129,20 +116,6 @@ media_describer::description media_describer::describe(const std::wstring& path)
 	return describe_with_plugin(path, *plugin, values);
 }
 
-media_describer::description media_describer::describe_with_ffmpeg(const std::wstring& path) {
-	AVFormatContext* ic = avformat_alloc_context();
-	ic->interrupt_callback.callback = interrupt_callback;
-	ic->interrupt_callback.opaque = m_wake;
-	if (avformat_open_input(&ic, to_utf8(path).c_str(), nullptr, nullptr) < 0)
-		return {path};
-	av::format_context_ptr format(ic);
-	if (avformat_find_stream_info(ic, nullptr) < 0)
-		return {path};
-	description d = {path, std::make_shared<const media_info>(describe_media(ic))};
-	if (ic->duration != AV_NOPTS_VALUE)
-		d.duration = double(ic->duration) / AV_TIME_BASE;
-	return d;
-}
 
 media_describer::description media_describer::describe_with_plugin(const std::wstring& path, const plugin_description& plugin, const plugin_setting_values& values) {
 	std::unique_ptr<plugin_process>& process = m_processes[plugin.path];
@@ -155,7 +128,7 @@ media_describer::description media_describer::describe_with_plugin(const std::ws
 	}
 
 	// Without an adapter, the plugin draws no video on the GPU
-	open_payload open = {LUID{}, 0, 0};
+	open_payload open = {LUID{}, 0, 0, 0};
 	std::string utf8 = to_utf8(path);
 	std::vector<uint8_t> payload(sizeof(open));
 	std::memcpy(payload.data(), &open, sizeof(open));

@@ -204,7 +204,9 @@ void mixer::resample_pass(sound_state& s, float* out, int frames, interpolation_
 	float frames_needed = float(frames) * step;
 	frames_needed = frames_needed + s.phase;
 	frames_needed = frames_needed + float(s.index * Channels) / float(Channels);
-	const int count = int(frames_needed) + 1;
+	// A pass shorter than 10 ms of a slow sound can end before the frame it started on, and then
+	// takes no new frames. Rounding down to 0 instead would skip one.
+	const int count = int(std::floor(frames_needed)) + 1;
 
 	// The input, and frames more in case the phase runs past it and for the sinc's frames after the
 	// point it reads at, which the resampler then reads from the buffer. Past the end of a one-shot

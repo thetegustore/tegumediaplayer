@@ -6,6 +6,8 @@
 #include "audio/capture_output.hpp"
 #include "player/clock.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/run.hpp"
 
@@ -15,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,8 +43,9 @@ playing play(double speed) {
 		auto output = std::make_unique<capture_output>(audio_output::format{48000, 2, 3});
 		capture_output* audio = output.get();
 		player p(window, window, std::move(output));
+		test::use_ffmpeg_plugin(p);
 		p.set_speed(speed);
-		p.open(media);
+		p.open(media, 0, test::ffmpeg_plugin_id);
 		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
 			Sleep(10);
 		audio->start_recording();
@@ -86,7 +90,8 @@ void a_change_of_speed_skips_no_audio() {
 		auto output = std::make_unique<capture_output>(audio_output::format{48000, 2, 3});
 		capture_output* audio = output.get();
 		player p(window, window, std::move(output));
-		p.open(media);
+		test::use_ffmpeg_plugin(p);
+		p.open(media, 0, test::ffmpeg_plugin_id);
 		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
 			Sleep(10);
 		audio->start_recording();
@@ -124,8 +129,9 @@ changed change_speed(double from, double to, int hold_ms) {
 	changed result;
 	{
 		player p(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		test::use_ffmpeg_plugin(p);
 		p.set_repeat(true);
-		p.open(media);
+		p.open(media, 0, test::ffmpeg_plugin_id);
 		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0.05); i++)
 			Sleep(10);
 		p.set_speed(from);
@@ -171,6 +177,8 @@ void a_speed_that_isnt_above_0_is_ignored() {
 }
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_speed_test <media file with video and audio, at least 2 seconds long>\n");
 		return 2;

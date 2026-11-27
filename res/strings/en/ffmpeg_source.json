@@ -1,6 +1,0 @@
-{
-	"no_playable_streams": "no playable video or audio",
-	"no_decoder": "no decoder for {0}",
-	"bad_codec_parameters": "bad codec parameters",
-	"cant_open_decoder": "can't open the {0} decoder, {1}"
-}

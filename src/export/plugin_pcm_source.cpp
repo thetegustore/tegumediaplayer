@@ -78,7 +78,7 @@ bool plugin_pcm_source::start(const std::vector<std::string>& settings, const st
 	}
 
 	// Without a device of the player's, the plugin makes its video frames in memory
-	open_payload open = {LUID{}, 0, sub_track};
+	open_payload open = {LUID{}, 0, sub_track, 0};
 	std::string utf8_path = to_utf8(path);
 	std::vector<uint8_t> payload(sizeof(open));
 	std::memcpy(payload.data(), &open, sizeof(open));

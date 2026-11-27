@@ -5,6 +5,8 @@
 
 #include "audio/capture_output.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 
 #include <windows.h>
@@ -12,11 +14,14 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <memory>
 
 using namespace tegu;
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_start_test <media file at least 2 seconds long>\n");
 		return 2;
@@ -33,8 +38,9 @@ int wmain(int argc, wchar_t** argv) {
 
 	{
 		player p(hwnd, hwnd, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		test::use_ffmpeg_plugin(p);
 		p.set_paused(true);
-		p.open(argv[1], 1.5);
+		p.open(argv[1], 1.5, test::ffmpeg_plugin_id);
 		for (int i = 0; i < 300 && !(p.has_media() && p.position() > 0); i++)
 			Sleep(10);
 		double position = p.position();

@@ -2,6 +2,7 @@
 
 #include "ffmpeg/codec.hpp"
 #include "ffmpeg/describe.hpp"
+#include "util/utf8.hpp"
 
 #include <windows.h>
 #include <d3d11_4.h>
@@ -50,11 +51,11 @@ media_file::~media_file() {
 		m_worker.join();
 	}
 	av_channel_layout_uninit(&m_audio_layout);
-	av_channel_layout_uninit(&m_swr_layout);
 }
 
 std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char* path, tegu_media& media, std::string& error) {
 	std::unique_ptr<media_file> f(new media_file(host));
+	f->m_path = path;
 	AVFormatContext* ic = nullptr;
 	if (int ret = avformat_open_input(&ic, path, nullptr, nullptr); ret < 0) {
 		error = av::error_string(ret);
@@ -87,8 +88,10 @@ std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char*
 
 	std::string audio_error;
 	std::string video_error;
-	if (audio_index >= 0)
-		f->open_audio(audio_index, audio_error);
+	if (audio_index >= 0 && f->open_audio(audio_index, audio_error)) {
+		f->m_loop = find_loop_points(ic, ic->streams[audio_index], std::filesystem::path(from_utf8(path)));
+		f->m_loop_stream = audio_index;
+	}
 	if (video_index >= 0)
 		f->open_video(video_index, video_error);
 	if (!f->m_audio && !f->m_video) {
@@ -143,7 +146,7 @@ bool media_file::open_audio(int stream_index, std::string& error) {
 	st->discard = AVDISCARD_DEFAULT;
 	m_audio_stream = st;
 	m_audio = std::make_unique<packet_decoder>(std::move(ctx));
-	m_swr.reset();
+	m_converter.reset();
 	return true;
 }
 
@@ -220,6 +223,15 @@ bool media_file::wants_audio_packets() const {
 	return m_audio && !m_ended && m_audio->waiting() < audio_read_ahead;
 }
 
+bool media_file::wants_loop_start() const {
+	return m_repeat && loops_between_points() && (!m_loop_reader || (!m_loop_reader->ready() && !m_loop_reader->failed()));
+}
+
+void media_file::set_repeat(bool on) {
+	m_repeat = on;
+	m_changed.notify_all(); // the worker gets the loop's start ready
+}
+
 // The worker keeps packets read ahead for the audio, as the built-in player's read thread does, and
 // decodes video while fewer frames than decoded_ahead wait. It reads for the audio first, which is
 // quick, so read_audio rarely waits. It decodes without the lock, so the calls go on meanwhile.
@@ -227,7 +239,7 @@ void media_file::worker_main() {
 	av::frame_ptr frame(av_frame_alloc());
 	std::unique_lock lock(m_mutex);
 	for (;;) {
-		m_changed.wait(lock, [&] { return m_stop || m_pause_requested || wants_video() || wants_audio_packets(); });
+		m_changed.wait(lock, [&] { return m_stop || m_pause_requested || wants_video() || wants_audio_packets() || wants_loop_start(); });
 		if (m_stop)
 			return;
 		if (m_pause_requested) {
@@ -240,6 +252,17 @@ void media_file::worker_main() {
 		if (wants_audio_packets()) {
 			read_packet();
 			m_changed.notify_all();
+			continue;
+		}
+
+		// The loop's start, a little at a time, which nothing else waits for until the loop's end
+		if (!wants_video() && wants_loop_start()) {
+			if (!m_loop_reader)
+				m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate);
+			loop_start_reader* reader = m_loop_reader.get();
+			lock.unlock();
+			reader->step();
+			lock.lock();
 			continue;
 		}
 		if (!wants_video())
@@ -293,11 +316,6 @@ void media_file::resume_worker() {
 	m_changed.notify_all();
 }
 
-void media_file::set_repeat(bool on) {
-	std::lock_guard lock(m_mutex);
-	m_repeat = on;
-}
-
 bool media_file::read_packet() {
 	if (m_ended)
 		return false;
@@ -306,7 +324,8 @@ bool media_file::read_packet() {
 	if (ret == AVERROR(EAGAIN))
 		return true;
 	if (ret < 0) {
-		if (m_repeat && m_read_this_pass && loop_to_start())
+		// A loop between loop points goes back in read_audio, at the decoder's end
+		if (m_repeat && !loops_between_points() && m_read_this_pass && loop_to_start())
 			return true;
 		m_ended = true;
 		if (m_audio)
@@ -358,91 +377,138 @@ bool media_file::loop_to_start() {
 	return true;
 }
 
-int media_file::convert_audio(const AVFrame* frame) {
-	// A frame of another format, rate or layout than the converter was made for gets a new one
-	AVChannelLayout in_layout = {};
-	if (frame->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
-		av_channel_layout_default(&in_layout, frame->ch_layout.nb_channels);
-	else
-		av_channel_layout_copy(&in_layout, &frame->ch_layout);
-	if (!m_swr || m_swr_format != frame->format || m_swr_rate != frame->sample_rate || av_channel_layout_compare(&m_swr_layout, &in_layout) != 0) {
-		SwrContext* swr = nullptr;
-		m_swr.reset();
-		if (swr_alloc_set_opts2(&swr, &m_audio_layout, AV_SAMPLE_FMT_FLT, m_audio_rate, &in_layout, AVSampleFormat(frame->format), frame->sample_rate, 0, nullptr) < 0 || swr_init(swr) < 0) {
-			swr_free(&swr);
-			av_channel_layout_uninit(&in_layout);
-			return 0;
-		}
-		m_swr.reset(swr);
-		m_swr_format = frame->format;
-		m_swr_rate = frame->sample_rate;
-		av_channel_layout_uninit(&m_swr_layout);
-		av_channel_layout_copy(&m_swr_layout, &in_layout);
-	}
-	av_channel_layout_uninit(&in_layout);
+bool media_file::loops_between_points() const {
+	return m_loop && !m_video && m_audio_stream && m_audio_stream->index == m_loop_stream;
+}
 
-	int capacity = swr_get_out_samples(m_swr.get(), frame->nb_samples);
-	if (capacity <= 0)
-		return 0;
-	m_samples.resize(size_t(capacity) * size_t(m_audio_layout.nb_channels));
-	auto* out = reinterpret_cast<uint8_t*>(m_samples.data());
-	int frames = swr_convert(m_swr.get(), &out, capacity, const_cast<const uint8_t**>(frame->extended_data), frame->nb_samples);
-	return std::max(frames, 0);
+bool media_file::jump_to_loop_start() {
+	m_at_loop_end = false;
+	pause_worker();
+
+	// The worker has usually made the loop's start ready, and else it is made ready here
+	if (!m_loop_reader)
+		m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate);
+	while (m_loop_reader->step()) {
+	}
+	bool ready = m_loop_reader->ready();
+	if (ready) {
+		loop_start_reader::parts parts = m_loop_reader->take();
+		m_format = std::move(parts.format);
+		m_audio_stream = parts.stream;
+		m_audio = std::move(parts.decoder);
+		m_converter = std::move(parts.converter);
+		m_carry = std::move(parts.first);
+		m_carry_time = double(m_loop->start) / m_audio_rate;
+		m_audio_position = m_loop->start;
+		m_ended = false;
+		m_read_this_pass = true;
+		m_skip_priming = false;
+		m_audio_drop_before = NAN;
+	} else {
+		m_loop.reset(); // the file loops as a whole from now on, after what came past the loop's end
+	}
+	m_loop_reader.reset();
+	resume_worker();
+	return ready;
 }
 
 int media_file::read_audio(tegu_audio_block& block) {
 	if (!m_audio)
 		return TEGU_RESULT_END;
+	bool looping = m_repeat && loops_between_points();
+	size_t channels = size_t(m_audio_layout.nb_channels);
+
+	// The last block ended at the loop's end. The loop starts again, or, when repeat turned off
+	// meanwhile, the audio goes on with what came after the loop's end.
+	if (m_at_loop_end) {
+		m_at_loop_end = false;
+		if (looping)
+			jump_to_loop_start();
+	}
+
 	AVFrame* frame = m_audio_frame.get();
 	for (;;) {
-		switch (m_audio->receive(frame)) {
-		case packet_decoder::result::end:
-			return TEGU_RESULT_END;
-		case packet_decoder::result::needs_packet: {
-			// The worker reads packets until one comes for the audio, or the file ends
-			std::unique_lock lock(m_mutex);
-			if (m_ended && m_audio->waiting() == 0)
+		double pts = NAN;
+		int frames = 0;
+		if (!m_carry.empty()) {
+			m_samples.swap(m_carry);
+			m_carry.clear();
+			frames = int(m_samples.size() / channels);
+			pts = m_carry_time;
+		} else {
+			switch (m_audio->receive(frame)) {
+			case packet_decoder::result::end:
+				if (looping && jump_to_loop_start())
+					continue;
 				return TEGU_RESULT_END;
-			m_changed.notify_all();
-			m_changed.wait(lock, [&] { return m_audio->waiting() > 0 || m_ended; });
-			continue;
-		}
-		case packet_decoder::result::frame:
-			break;
-		}
-
-		double pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? media_time(frame->best_effort_timestamp, m_audio_stream->time_base) : m_audio_next;
-		if (std::isnan(pts))
-			pts = 0;
-
-		// After an exact seek, whole blocks that end before the target go here. The player cuts the
-		// block that holds the target, as it does for the built-in player.
-		if (!std::isnan(m_audio_drop_before)) {
-			double length = frame->sample_rate > 0 ? double(frame->nb_samples) / frame->sample_rate : 0;
-			if (pts + length <= m_audio_drop_before) {
-				av_frame_unref(frame);
+			case packet_decoder::result::needs_packet: {
+				// The worker reads packets until one comes for the audio, or the file ends
+				std::unique_lock lock(m_mutex);
+				if (m_ended && m_audio->waiting() == 0)
+					return TEGU_RESULT_END;
+				m_changed.notify_all();
+				m_changed.wait(lock, [&] { return m_audio->waiting() > 0 || m_ended; });
 				continue;
 			}
-			m_audio_drop_before = NAN;
-		}
-		int frames = convert_audio(frame);
-		av_frame_unref(frame);
-		size_t channels = size_t(m_audio_layout.nb_channels);
+			case packet_decoder::result::frame:
+				break;
+			}
 
-		// After the video decoder opened again, the audio the player has already is passed over
-		if (!std::isnan(m_audio_resume) && frames > 0) {
-			double end = pts + double(frames) / m_audio_rate;
-			if (end <= m_audio_resume)
+			pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? media_time(frame->best_effort_timestamp, m_audio_stream->time_base) : m_audio_next;
+			if (std::isnan(pts))
+				pts = 0;
+
+			// After an exact seek, whole blocks that end before the target go here. The player cuts
+			// the block that holds the target, as it does for the built-in player.
+			if (!std::isnan(m_audio_drop_before)) {
+				double length = frame->sample_rate > 0 ? double(frame->nb_samples) / frame->sample_rate : 0;
+				if (pts + length <= m_audio_drop_before) {
+					av_frame_unref(frame);
+					continue;
+				}
+				m_audio_drop_before = NAN;
+			}
+			frames = m_converter.convert(frame, m_audio_layout, m_audio_rate, m_samples);
+			av_frame_unref(frame);
+
+			// After the video decoder opened again, the audio the player has already is passed over
+			if (!std::isnan(m_audio_resume) && frames > 0) {
+				double end = pts + double(frames) / m_audio_rate;
+				if (end <= m_audio_resume)
+					continue;
+				int skip = std::clamp(int(std::lround((m_audio_resume - pts) * m_audio_rate)), 0, frames);
+				m_samples.erase(m_samples.begin(), m_samples.begin() + ptrdiff_t(size_t(skip) * channels));
+				frames -= skip;
+				pts += double(skip) / m_audio_rate;
+				m_audio_resume = NAN;
+			}
+			if (frames <= 0)
 				continue;
-			int skip = std::clamp(int(std::lround((m_audio_resume - pts) * m_audio_rate)), 0, frames);
-			m_samples.erase(m_samples.begin(), m_samples.begin() + ptrdiff_t(size_t(skip) * channels));
-			frames -= skip;
-			pts += double(skip) / m_audio_rate;
-			m_audio_resume = NAN;
-		}
-		if (frames <= 0)
-			continue;
 
+			// After a seek, the first block's timestamp says where the count goes on from
+			if (m_audio_position < 0)
+				m_audio_position = std::llround(pts * m_audio_rate);
+		}
+
+		// A file with loop points counts its samples, which timestamps don't do to the sample for
+		// every codec. The block that crosses the loop's end ends there, and keeps what comes after
+		// it.
+		if (loops_between_points())
+			pts = double(m_audio_position) / m_audio_rate;
+		if (looping) {
+			if (m_audio_position >= m_loop->end) {
+				if (jump_to_loop_start())
+					continue;
+			} else if (m_audio_position + frames > m_loop->end) {
+				int keep = int(m_loop->end - m_audio_position);
+				m_carry.assign(m_samples.begin() + ptrdiff_t(size_t(keep) * channels), m_samples.begin() + ptrdiff_t(size_t(frames) * channels));
+				m_carry_time = pts + double(keep) / m_audio_rate;
+				frames = keep;
+				m_at_loop_end = true;
+			}
+		}
+
+		m_audio_position += frames;
 		m_audio_next = pts + double(frames) / m_audio_rate;
 		block.samples = m_samples.data();
 		block.frames = uint32_t(frames);
@@ -525,7 +591,10 @@ bool media_file::seek_to(double seconds) {
 		m_audio->flush();
 	if (m_video)
 		m_video->flush();
-	m_swr.reset();
+	m_converter.reset();
+	m_audio_position = -1;
+	m_carry.clear();
+	m_at_loop_end = false;
 	m_decoded.clear();
 	m_video_done = false;
 	av_frame_unref(m_frame.get());

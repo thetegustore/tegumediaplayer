@@ -61,6 +61,7 @@ struct open_payload {
 	LUID adapter;          // of the device the player shows video with
 	uint32_t has_adapter;  // 0 when the player has no device
 	int32_t sub_track;     // the open message's
+	int32_t repeat;        // 1 when repeat is on, which the plugin hears before it reads anything
 };
 
 struct seek_payload {

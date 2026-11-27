@@ -70,10 +70,10 @@ public:
 	player& operator=(const player&) = delete;
 
 	// Starts playing the file at the start position, in seconds from the start of the media, with the
-	// handler: a plugin's ID, or ffmpeg_id for the built-in FFmpeg player. A plugin the player doesn't
-	// have, or no longer uses, leaves the file to FFmpeg. A plugin plays the sub-track of the file, from
-	// 0 on. The playlist file the file came from, if any, can give it a cover picture.
-	void open(const std::wstring& path, double start = 0, const std::string& handler = ffmpeg_id, int sub_track = 0, const std::wstring& playlist = {});
+	// handler, the ID of the plugin that plays it. With a plugin the player doesn't have, or no longer
+	// uses, the file fails to open. The plugin plays the sub-track of the file, from 0 on. The playlist
+	// file the file came from, if any, can give it a cover picture.
+	void open(const std::wstring& path, double start, const std::string& handler, int sub_track = 0, const std::wstring& playlist = {});
 
 	// The handler of the open file, or empty when none is open
 	std::string handler() const;
@@ -152,10 +152,6 @@ public:
 	// track tagged with one of them, else on the track the source picks.
 	void set_audio_languages(std::vector<std::string> languages);
 
-	// Whether video decodes on the GPU where it can. A change reopens the video decoder of the open
-	// file at the frame on screen.
-	void set_hardware_decoding(bool on);
-
 	void set_video_options(const video_options& options);
 
 	// With repeat on, playback starts over at the end instead of pausing there.
@@ -193,6 +189,10 @@ public:
 	// The values the user set for each plugin, by plugin ID. A running plugin gets a change at once.
 	void set_plugin_settings(const std::map<std::string, plugin_setting_values>& values);
 
+	// Starts the processes of the plugins, by plugin ID, ahead of the files they play, so the first
+	// of those files doesn't wait for its plugin to start and load
+	void start_plugins(const std::vector<std::string>& ids);
+
 	// The plugins the player still uses, in the order set_plugins() gave them. A plugin whose process
 	// keeps crashing or hanging is left out until the player starts again.
 	std::vector<plugin_description> usable_plugins() const;
@@ -218,7 +218,6 @@ private:
 
 	// What the source of a session asks of the player
 	ID3D11Device* wait_for_device(const session& s) override;
-	bool hardware_decoding() const override { return m_hardware_decoding; }
 	void audio_started(session& s) override;
 	double audio_frame_seconds() const override;
 	void flush_audio_output() override;
@@ -252,7 +251,6 @@ private:
 	std::atomic<double> m_speed = 1.0;
 	std::atomic<bool> m_muted = false;
 	std::atomic<bool> m_limiter = true;
-	std::atomic<bool> m_hardware_decoding = true;
 
 	// Options the source and the presenter thread take up when they next need them
 	std::mutex m_options_mutex;
@@ -298,6 +296,9 @@ private:
 	std::map<std::filesystem::path, plugin_slot> m_plugin_processes;
 	std::map<std::string, plugin_setting_values> m_plugin_settings; // by plugin ID
 	std::unique_ptr<media_source> make_source(session& s, const std::string& handler);
+
+	// The process the plugin plays files in, made with the user's settings for it the first time
+	plugin_process& process_for(const plugin_description& plugin);
 
 	// What plays, for visualizers to hear, and the visualizer the presenter thread shows. The UI
 	// thread replaces the visualizer.

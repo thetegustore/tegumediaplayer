@@ -70,13 +70,11 @@ foreach(subject IN ITEMS plugin_export plugin_player plugin_source_device plugin
 	add_test(NAME ${subject} COMMAND ${subject}_test "$<TARGET_FILE_DIR:tegu_test_plugin>")
 	list(APPEND programs ${subject}_test)
 endforeach()
-# The FFmpeg plugin against the built-in FFmpeg player
 add_executable(ffmpeg_plugin_test tests/ffmpeg_plugin_test.cpp res/app.manifest)
 tegu_target_defaults(ffmpeg_plugin_test)
 target_include_directories(ffmpeg_plugin_test PRIVATE tests)
 target_link_libraries(ffmpeg_plugin_test PRIVATE tegu_core)
-add_dependencies(ffmpeg_plugin_test ffmpeg_plugin)
-add_test(NAME ffmpeg_plugin COMMAND ffmpeg_plugin_test "${CMAKE_BINARY_DIR}/ffmpeg_plugin" "${CMAKE_SOURCE_DIR}/tests/media")
+add_test(NAME ffmpeg_plugin COMMAND ffmpeg_plugin_test "${CMAKE_SOURCE_DIR}/tests/media")
 list(APPEND programs ffmpeg_plugin_test)
 # A visualizer for the tests, in a folder of its own, so the tests of plugins that play files find
 # only those
@@ -110,6 +108,10 @@ target_link_libraries(media_describer_test PRIVATE tegu_core)
 add_dependencies(media_describer_test tegu_test_plugin)
 add_test(NAME media_describer COMMAND media_describer_test "$<TARGET_FILE_DIR:tegu_test_plugin>" "${CMAKE_SOURCE_DIR}/tests/media")
 list(APPEND programs media_describer_test)
+# These play or describe media files with the FFmpeg plugin from the plugins folder
+foreach(target IN ITEMS ffmpeg_plugin_test media_describer_test media_info_test player_close_test player_end_test player_picture_test player_small_frames_test player_speed_test player_start_test player_statistics_test)
+	add_dependencies(${target} ffmpeg_plugin)
+endforeach()
 
 # The SDK's template plugin, built as a plugin author builds it and then played
 set(sdk_template_build "${CMAKE_BINARY_DIR}/sdk_template")

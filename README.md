@@ -45,12 +45,17 @@ Tegu Media Player doesn't run on Wine or ReactOS.
 
 ## Plugins
 
-Plugins play formats in place of the built-in FFmpeg player. A plugin is a DLL in the `plugins`
-folder next to `tegumediaplayer.exe`, and `include/tegu/plugin.h` describes how to write one. When a
-plugin and FFmpeg can both open a file, the player asks which one to use.
+Plugins play every format. A plugin is a DLL in the `plugins` folder next to
+`tegumediaplayer.exe`, and `include/tegu/plugin.h` describes how to write one. When more than one
+plugin can open a file, the player asks which one to use.
 
 Visualizer plugins draw pictures from the audio in place of the cover art while a file without video
 plays. Audio > Visualizer chooses one.
+
+### FFmpeg
+
+The FFmpeg plugin plays the audio and video formats FFmpeg reads, and tries any file no other plugin
+claims.
 
 ### Organya
 

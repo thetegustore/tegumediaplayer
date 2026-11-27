@@ -208,11 +208,27 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 	CHECK(waited < 2.0 - position + 0.5);
 }
 
-void a_plugin_the_player_lacks_leaves_the_file_to_ffmpeg() {
+void a_file_for_a_plugin_the_player_lacks_fails_to_open() {
 	fixture f;
 	f.p->open(f.file(L"tone.tegutest", "tone"), 0, "missing_plugin", 2);
-	CHECK(f.p->handler() == ffmpeg_id);
+	CHECK(f.p->handler().empty());
 	CHECK(f.p->sub_track() == 0);
+	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"tone.tegutest"), ui_string(str::player::no_plugin))); }, 4));
+	CHECK(!f.title_has(L"FFmpeg"));
+}
+
+// The window opens a file that no turned-on plugin claims with no handler, and the player says why.
+// The plugins that claim files still play them.
+void a_file_no_plugin_claims_fails_to_open() {
+	fixture f;
+	f.p->open(f.file(L"film.mkv", "tone"), 0, "");
+	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"film.mkv"), ui_string(str::player::no_plugin))); }, 4));
+	CHECK(!f.title_has(L"FFmpeg"));
+	CHECK(!f.p->has_media());
+
+	f.open(L"tone.tegutest", "tone");
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	CHECK(f.p->handler() == "tegu_test_plugin");
 }
 
 void the_users_settings_reach_the_plugin() {
@@ -523,9 +539,9 @@ void a_plugin_that_keeps_crashing_is_left_out() {
 	}
 	CHECK(f.p->usable_plugins().empty());
 
-	// FFmpeg gets the file now, and it isn't a format FFmpeg knows
+	// No plugin plays the file now
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.p->handler() == ffmpeg_id);
+	CHECK(f.p->handler().empty());
 	CHECK(f.wait_until([&] { return f.title_is_error(str::player::cant_open, L"tone.tegutest"); }, 4));
 	CHECK(!f.title_has(L"Tegu test plugin"));
 }
@@ -547,7 +563,8 @@ int wmain(int argc, wchar_t** argv) {
 		{"plays_a_file_through_its_plugin", plays_a_file_through_its_plugin},
 		{"repeat_plays_the_plugins_own_loop", repeat_plays_the_plugins_own_loop},
 		{"turning_repeat_off_ends_the_pass_that_plays", turning_repeat_off_ends_the_pass_that_plays},
-		{"a_plugin_the_player_lacks_leaves_the_file_to_ffmpeg", a_plugin_the_player_lacks_leaves_the_file_to_ffmpeg},
+		{"a_file_for_a_plugin_the_player_lacks_fails_to_open", a_file_for_a_plugin_the_player_lacks_fails_to_open},
+		{"a_file_no_plugin_claims_fails_to_open", a_file_no_plugin_claims_fails_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},
 		{"a_plugin_without_values_has_its_defaults", a_plugin_without_values_has_its_defaults},
 		{"a_settings_change_reaches_the_open_file", a_settings_change_reaches_the_open_file},

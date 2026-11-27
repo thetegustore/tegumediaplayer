@@ -1,6 +1,5 @@
 // What an export of the open file reads, which is made apart from the playback
 
-#include "export/ffmpeg_pcm_source.hpp"
 #include "export/plugin_pcm_source.hpp"
 #include "player/player.hpp"
 #include "player/session.hpp"
@@ -24,10 +23,8 @@ player::export_source_factory player::export_source() const {
 
 	std::vector<plugin_description> usable = usable_plugins();
 	auto plugin = std::find_if(usable.begin(), usable.end(), [&](const plugin_description& p) { return plugin_id(p) == s->handler; });
-	if (s->handler == ffmpeg_id || plugin == usable.end()) {
-		int stream = s->audio_stream;
-		return [path, stream](std::string& error) -> std::unique_ptr<pcm_source> { return ffmpeg_pcm_source::open(path, stream, error); };
-	}
+	if (plugin == usable.end())
+		return {};
 
 	// The plugin plays the file in a process of its own, with the settings the player's plugin has
 	auto given = m_plugin_settings.find(s->handler);

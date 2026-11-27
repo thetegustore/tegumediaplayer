@@ -65,7 +65,6 @@ public:
 private:
 	void run();
 	description describe(const std::wstring& path);
-	description describe_with_ffmpeg(const std::wstring& path);
 	description describe_with_plugin(const std::wstring& path, const plugin_description& plugin, const plugin_setting_values& values);
 
 	HWND m_notify;

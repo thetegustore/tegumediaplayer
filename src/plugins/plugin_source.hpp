@@ -104,6 +104,7 @@ private:
 	bool m_selects_audio_tracks = false; // the plugin switches between its audio tracks
 	bool m_handles_seek_mode = false;    // the plugin lands a fast seek and an exact seek differently
 	bool m_repeat_sent = false;  // what the plugin was last told
+	bool m_repeat_at_open = false; // what the open told the plugin
 	std::thread m_audio_thread;
 	std::thread m_video_thread;
 };

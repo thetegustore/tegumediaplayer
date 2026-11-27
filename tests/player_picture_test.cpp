@@ -6,6 +6,8 @@
 
 #include "audio/capture_output.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
@@ -37,6 +39,7 @@ struct fixture {
 	fixture() {
 		window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 		p = std::make_unique<player>(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		test::use_ffmpeg_plugin(*p);
 		pixel_image picture;
 		picture.width = 16;
 		picture.height = 16;
@@ -80,13 +83,13 @@ void shows_the_cover_picture_beside_a_file_without_one() {
 	std::vector<uint32_t> cover(32 * 32, blue);
 	CHECK(write_png((f.folder.path / L"cover.png").c_str(), reinterpret_cast<const uint8_t*>(cover.data()), 32, 32, 32 * 4));
 	f.p->set_paused(true);
-	f.p->open(song);
+	f.p->open(song, 0, test::ffmpeg_plugin_id);
 	CHECK(f.shows_color(blue));
 }
 
 void shows_again_once_a_file_closes() {
 	fixture f;
-	f.p->open(media);
+	f.p->open(media, 0, test::ffmpeg_plugin_id);
 	for (int i = 0; i < 300 && !f.p->has_media(); i++)
 		Sleep(10);
 	CHECK(f.p->has_media());
@@ -97,6 +100,8 @@ void shows_again_once_a_file_closes() {
 }
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_picture_test <media file with video>\n");
 		return 2;

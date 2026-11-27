@@ -1,8 +1,8 @@
 #include "player/player.hpp"
 
 #include "audio/wasapi_output.hpp"
-#include "player/ffmpeg_source/ffmpeg_source.hpp"
 #include "player/session.hpp"
+#include "player/unplayable_source.hpp"
 #include "plugins/plugin_source.hpp"
 #include "ui_strings.hpp"
 
@@ -64,17 +64,28 @@ std::unique_ptr<media_source> player::make_source(session& s, const std::string&
 	std::vector<plugin_description> usable = usable_plugins();
 	auto plugin = std::find_if(usable.begin(), usable.end(), [&](const plugin_description& p) { return plugin_id(p) == handler; });
 	if (plugin == usable.end()) {
-		s.handler = ffmpeg_id;
+		s.handler.clear();
 		s.sub_track = 0;
-		return std::make_unique<ffmpeg_source>(s, static_cast<source_host&>(*this));
+		return std::make_unique<unplayable_source>(s, static_cast<source_host&>(*this), std::wstring(ui_string(str::player::no_plugin)));
 	}
 	s.handler = handler;
-	std::unique_ptr<plugin_process>& process = m_plugin_processes[plugin->path].process;
+	return std::make_unique<plugin_source>(s, static_cast<source_host&>(*this), process_for(*plugin), plugin->name);
+}
+
+plugin_process& player::process_for(const plugin_description& plugin) {
+	std::unique_ptr<plugin_process>& process = m_plugin_processes[plugin.path].process;
 	if (!process) {
-		process = std::make_unique<plugin_process>(m_plugin_host, plugin->path, m_plugin_timeouts);
-		process->set_settings(setting_values(plugin->settings.settings, m_plugin_settings[handler]));
+		process = std::make_unique<plugin_process>(m_plugin_host, plugin.path, m_plugin_timeouts);
+		process->set_settings(setting_values(plugin.settings.settings, m_plugin_settings[plugin_id(plugin)]));
 	}
-	return std::make_unique<plugin_source>(s, static_cast<source_host&>(*this), *process, plugin->name);
+	return *process;
+}
+
+void player::start_plugins(const std::vector<std::string>& ids) {
+	for (const plugin_description& plugin : usable_plugins()) {
+		if (std::find(ids.begin(), ids.end(), plugin_id(plugin)) != ids.end())
+			process_for(plugin).start();
+	}
 }
 
 void player::set_plugins(std::vector<plugin_description> plugins, std::filesystem::path host_executable, plugin_timeouts timeouts) {
@@ -449,18 +460,6 @@ void player::set_audio_languages(std::vector<std::string> languages) {
 	m_audio_languages = std::move(languages);
 }
 
-void player::set_hardware_decoding(bool on) {
-	if (m_hardware_decoding.exchange(on) == on)
-		return;
-	auto s = current();
-	if (!s)
-		return;
-	{
-		std::lock_guard lock(s->request_mutex);
-		s->device_switch_pending = true;
-	}
-	s->request_cv.notify_all();
-}
 
 void player::set_video_options(const video_options& options) {
 	{

@@ -1,6 +1,7 @@
-// Describing files without playing them: with FFmpeg, with a plugin in a process of its own that
-// ends when idle, and the files left alone. The test executable runs the plugin processes too, as
-// the player does, with plugin_host_argument.
+// Describing files without playing them, with a plugin in a process of its own that ends when idle,
+// and the files left alone. The describer has the test plugin and the FFmpeg plugin, which tries
+// any file. The test executable runs the plugin processes too, as the player does, with
+// plugin_host_argument.
 //
 //   media_describer_test <folder holding tegu_test_plugin.dll> <folder of the test media>
 
@@ -8,6 +9,7 @@
 #include "plugins/plugin_host.hpp"
 #include "plugins/plugin_protocol.hpp"
 
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/child_processes.hpp"
 #include "support/run.hpp"
@@ -42,7 +44,10 @@ struct fixture {
 		wchar_t executable[MAX_PATH] = {};
 		GetModuleFileNameW(nullptr, executable, MAX_PATH);
 		describer = std::make_unique<media_describer>(window, described_message, executable, timeouts);
-		describer->set_plugins(find_plugins(plugin_folder));
+		std::vector<plugin_description> plugins = find_plugins(plugin_folder);
+		std::vector<plugin_description> ffmpeg = test::ffmpeg_plugin();
+		plugins.insert(plugins.end(), ffmpeg.begin(), ffmpeg.end());
+		describer->set_plugins(std::move(plugins));
 	}
 
 	~fixture() {
@@ -72,7 +77,7 @@ struct fixture {
 	}
 };
 
-void ffmpeg_gives_the_tags_and_length() {
+void the_ffmpeg_plugin_gives_the_tags_and_length() {
 	fixture f;
 	f.describer->request((media_folder / "tagged.m4a").wstring());
 	auto done = f.wait_for(1);
@@ -137,7 +142,7 @@ int wmain(int argc, wchar_t** argv) {
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
 		return 1;
 	const test::test_case tests[] = {
-		{"ffmpeg_gives_the_tags_and_length", ffmpeg_gives_the_tags_and_length},
+		{"the_ffmpeg_plugin_gives_the_tags_and_length", the_ffmpeg_plugin_gives_the_tags_and_length},
 		{"a_remembered_plugin_describes_its_files", a_remembered_plugin_describes_its_files},
 		{"a_file_that_needs_a_choice_is_left_alone", a_file_that_needs_a_choice_is_left_alone},
 		{"a_file_that_cant_be_read_has_no_description", a_file_that_cant_be_read_has_no_description},

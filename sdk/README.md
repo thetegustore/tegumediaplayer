@@ -1,7 +1,7 @@
 # Tegu Media Player plugin SDK
 
-Tegu Media Player plays formats through plugin DLLs as well as through FFmpeg. This SDK holds what
-you need to build a plugin and try it out.
+Tegu Media Player plays every format through plugin DLLs. This SDK holds what you need to build a
+plugin and try it out.
 
 ## What's in this folder
 

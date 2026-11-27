@@ -23,7 +23,7 @@ struct fixture {
 	std::optional<open_with_prompt::answer> last;
 
 	fixture() {
-		std::vector<open_with_prompt::handler> handlers = {{"openmpt", L"OpenMPT"}, {":ffmpeg", L"FFmpeg (built in)"}};
+		std::vector<open_with_prompt::handler> handlers = {{"openmpt", L"OpenMPT"}, {"ffmpeg", L"FFmpeg"}};
 		prompt.create(GetModuleHandleW(nullptr), owner, L"song.xm", handlers, [this](std::optional<open_with_prompt::answer> a) {
 			answers++;
 			last = a;
@@ -43,8 +43,8 @@ void lists_the_handlers_with_the_first_chosen() {
 }
 
 // The prompt lists the handlers in the order the player builds them: the claiming plugins by
-// priority, a fallback plugin among them, then the built-in handler
-void lists_claiming_plugins_by_priority_then_the_built_in_handler() {
+// priority, a fallback plugin among them
+void lists_claiming_plugins_by_priority() {
 	plugin_description high;
 	high.path = L"C:\\plugins\\high.dll";
 	high.name = "High";
@@ -64,14 +64,14 @@ void lists_claiming_plugins_by_priority_then_the_built_in_handler() {
 	open_with_prompt prompt;
 	prompt.create(GetModuleHandleW(nullptr), owner, L"song.xm", handlers, [](auto) {});
 	HWND list = GetDlgItem(prompt.hwnd(), open_with_prompt::list_id);
-	CHECK(SendMessageW(list, LB_GETCOUNT, 0, 0) == 3);
+	CHECK(SendMessageW(list, LB_GETCOUNT, 0, 0) == 2);
 	std::vector<std::wstring> shown;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		std::wstring text(size_t(SendMessageW(list, LB_GETTEXTLEN, WPARAM(i), 0)), L'\0');
 		SendMessageW(list, LB_GETTEXT, WPARAM(i), reinterpret_cast<LPARAM>(text.data()));
 		shown.push_back(text);
 	}
-	CHECK(shown[0] == L"High" && shown[1] == L"Any" && shown[2] == from_utf8(handler_name(ffmpeg_id, plugins)));
+	CHECK(shown[0] == L"High" && shown[1] == L"Any");
 	DestroyWindow(owner);
 }
 
@@ -86,14 +86,14 @@ void always_answers_and_asks_to_remember() {
 	fixture f;
 	SendMessageW(f.list(), LB_SETCURSEL, 1, 0);
 	f.send(WM_COMMAND, open_with_prompt::always_id);
-	CHECK(f.answers == 1 && f.last && f.last->handler == ":ffmpeg" && f.last->always);
+	CHECK(f.answers == 1 && f.last && f.last->handler == "ffmpeg" && f.last->always);
 }
 
 void a_double_click_is_just_once() {
 	fixture f;
 	SendMessageW(f.list(), LB_SETCURSEL, 1, 0);
 	f.send(WM_COMMAND, MAKEWPARAM(open_with_prompt::list_id, LBN_DBLCLK), reinterpret_cast<LPARAM>(f.list()));
-	CHECK(f.answers == 1 && f.last && f.last->handler == ":ffmpeg" && !f.last->always);
+	CHECK(f.answers == 1 && f.last && f.last->handler == "ffmpeg" && !f.last->always);
 }
 
 void cancel_escape_and_the_close_box_answer_nothing() {
@@ -127,7 +127,7 @@ void destroying_the_object_answers_nothing() {
 	HWND owner = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 800, 600, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 	{
 		open_with_prompt prompt;
-		prompt.create(GetModuleHandleW(nullptr), owner, L"song.xm", {{":ffmpeg", L"FFmpeg (built in)"}}, [&](auto) { answers++; });
+		prompt.create(GetModuleHandleW(nullptr), owner, L"song.xm", {{"ffmpeg", L"FFmpeg"}}, [&](auto) { answers++; });
 	}
 	CHECK(answers == 0);
 	DestroyWindow(owner);
@@ -139,7 +139,7 @@ int main() {
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	const test::test_case tests[] = {
 		{"lists_the_handlers_with_the_first_chosen", lists_the_handlers_with_the_first_chosen},
-		{"lists_claiming_plugins_by_priority_then_the_built_in_handler", lists_claiming_plugins_by_priority_then_the_built_in_handler},
+		{"lists_claiming_plugins_by_priority", lists_claiming_plugins_by_priority},
 		{"just_once_answers_the_chosen_handler", just_once_answers_the_chosen_handler},
 		{"always_answers_and_asks_to_remember", always_answers_and_asks_to_remember},
 		{"a_double_click_is_just_once", a_double_click_is_just_once},

@@ -1,4 +1,4 @@
-// Options for how video is decoded and shown
+// Options for how video is shown
 
 #include "app/options/option_rows.hpp"
 #include "app/options/options_pages.hpp"
@@ -28,8 +28,6 @@ public:
 		m_sdr_white = m_rows.add_number(ui_string(s::sdr_white_label).data(), sdr_white_range, ui_string(s::nits_unit).data());
 		m_hdr = m_rows.add_check(ui_string(s::hdr).data());
 		m_hdr_brightness = m_rows.add_number(ui_string(s::hdr_brightness_label).data(), hdr_brightness_range, ui_string(s::percent_unit).data());
-		m_rows.add_heading(ui_string(s::decoding_heading).data());
-		m_hardware_decoding = m_rows.add_check(ui_string(s::hardware_decoding).data());
 	}
 
 	bool command(HWND control, UINT code) override {
@@ -47,7 +45,6 @@ public:
 		set_number(m_sdr_white, values.video.sdr_white);
 		set_checked(m_hdr, values.video.hdr);
 		set_number(m_hdr_brightness, values.video.hdr_brightness);
-		set_checked(m_hardware_decoding, values.hardware_decoding);
 		enable_hdr_brightness();
 	}
 
@@ -56,7 +53,6 @@ public:
 		values.video.sdr_white = number(m_sdr_white);
 		values.video.hdr = checked(m_hdr);
 		values.video.hdr_brightness = number(m_hdr_brightness);
-		values.hardware_decoding = checked(m_hardware_decoding);
 	}
 
 private:
@@ -68,7 +64,6 @@ private:
 	HWND m_upscale = nullptr;
 	HWND m_sdr_white = nullptr;
 	HWND m_hdr = nullptr;
-	HWND m_hardware_decoding = nullptr;
 };
 
 }

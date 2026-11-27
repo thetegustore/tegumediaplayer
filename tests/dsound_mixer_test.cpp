@@ -143,6 +143,22 @@ void calls_take_effect_at_the_next_frame_with_high_precision() {
 	CHECK(out[2 * 2] > 0.9f);
 }
 
+// A slow sound reads less than a frame in a short pass, and plays on the same as in whole passes
+void a_slow_sound_plays_the_same_in_short_passes() {
+	std::vector<uint8_t> samples = ramp(300);
+	auto play = [&](size_t chunk) {
+		mixer m({.high_precision = true, .interpolation = interpolation_mode::linear});
+		size_t sound = m.add_sound(samples, sample_format::u8, 1, 22050);
+		m.set_frequency(sound, 100);
+		m.play(sound, true);
+		std::vector<float> out(pass_frames * 20 * 2);
+		for (size_t done = 0; done < pass_frames * 20; done += chunk)
+			m.render(out.data() + done * 2, chunk);
+		return out;
+	};
+	CHECK(play(pass_frames / 8) == play(pass_frames));
+}
+
 void a_one_shot_stops_at_its_end() {
 	mixer m;
 	std::vector<uint8_t> samples(100, 255);
@@ -225,6 +241,7 @@ int main() {
 		{"a_constant_sound_stays_constant_with_sinc", a_constant_sound_stays_constant_with_sinc},
 		{"calls_take_effect_at_the_next_pass", calls_take_effect_at_the_next_pass},
 		{"calls_take_effect_at_the_next_frame_with_high_precision", calls_take_effect_at_the_next_frame_with_high_precision},
+		{"a_slow_sound_plays_the_same_in_short_passes", a_slow_sound_plays_the_same_in_short_passes},
 		{"a_one_shot_stops_at_its_end", a_one_shot_stops_at_its_end},
 		{"a_volume_change_slides_over_4_ms", a_volume_change_slides_over_4_ms},
 		{"without_slides_a_volume_change_jumps", without_slides_a_volume_change_jumps},

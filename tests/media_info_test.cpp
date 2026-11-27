@@ -1,15 +1,21 @@
-// What the description of a file says about its container, tags, cover art and streams
+// What the description of a file says about its container, tags, cover art and streams, as the
+// FFmpeg plugin describes it in a process of its own, which is this program run with
+// plugin_host_argument
 //
 //   media_info_test <tests/media/short.mkv> <tests/media/tagged.m4a> <tests/media/tagged.opus>
 
-#include "ffmpeg/ffmpeg.hpp"
-#include "player/ffmpeg_source/describe_media.hpp"
+#include "player/media_describer.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "ui_strings.hpp"
 #include "util/utf8.hpp"
 
+#include <objbase.h>
+
 #include <algorithm>
 #include <cstdio>
+#include <cwchar>
 #include <optional>
 #include <string_view>
 
@@ -23,12 +29,27 @@ std::optional<std::wstring> value(const std::vector<info_field>& fields, std::ws
 }
 
 std::optional<media_info> describe_file(const wchar_t* path) {
-	AVFormatContext* opened = nullptr;
-	if (avformat_open_input(&opened, to_utf8(path).c_str(), nullptr, nullptr) < 0)
-		return std::nullopt;
-	av::format_context_ptr ic(opened);
-	avformat_find_stream_info(ic.get(), nullptr);
-	return describe_media(ic.get());
+	constexpr UINT described = WM_APP + 1;
+	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	std::optional<media_info> info;
+	{
+		media_describer describer(window, described, test::executable_path());
+		describer.set_plugins(test::ffmpeg_plugin());
+		describer.request(path);
+		for (int i = 0; i < 1000 && !info; i++) {
+			MSG msg;
+			if (!PeekMessageW(&msg, window, described, described, PM_REMOVE)) {
+				Sleep(10);
+				continue;
+			}
+			for (const media_describer::description& d : describer.take()) {
+				if (d.info)
+					info = *d.info;
+			}
+		}
+	}
+	DestroyWindow(window);
+	return info;
 }
 
 // tagged.m4a has tags and cover art, made with:
@@ -76,6 +97,8 @@ void titles_without_an_artist_or_a_title() {
 }
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 4) {
 		std::fprintf(stderr, "usage: media_info_test <tests/media/short.mkv> <tests/media/tagged.m4a> <tests/media/tagged.opus>\n");
 		return 2;

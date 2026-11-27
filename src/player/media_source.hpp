@@ -15,9 +15,6 @@ public:
 	// makes a new device, and returns early once the session aborts.
 	virtual ID3D11Device* wait_for_device(const session& s) = 0;
 
-	// Whether video should decode on the GPU where it can
-	virtual bool hardware_decoding() const = 0;
-
 	// Whether playback starts over at the end of the file
 	virtual bool repeat() const = 0;
 

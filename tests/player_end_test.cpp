@@ -4,6 +4,8 @@
 
 #include "audio/capture_output.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
@@ -14,6 +16,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -51,6 +54,7 @@ struct fixture {
 		auto output = std::make_unique<capture_output>(audio_output::format{output_rate, 2, 3}, output_buffer);
 		audio = output.get();
 		p = std::make_unique<player>(window, window, std::move(output));
+		test::use_ffmpeg_plugin(*p);
 		file = (folder.path / L"square.wav").wstring();
 		test::write_text(file, square_wave_file());
 	}
@@ -88,7 +92,7 @@ size_t sounding_frames(const std::vector<float>& samples) {
 void the_last_sample_plays_before_the_end() {
 	fixture f;
 	f.audio->start_recording();
-	f.p->open(f.file);
+	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
 	CHECK(f.wait_until([&] { return f.p->ended(); }, 4));
 	Sleep(200);
 	std::vector<float> heard = f.audio->stop_recording();
@@ -103,7 +107,8 @@ void repeat_loops_without_a_gap() {
 	fixture f;
 	f.p->set_repeat(true);
 	f.audio->start_recording();
-	f.p->open(f.file);
+	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
+	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4)); // the plugin's process starts first
 	Sleep(1700);
 	std::vector<float> heard = f.audio->stop_recording();
 	CHECK(!f.p->ended());
@@ -119,7 +124,7 @@ void repeat_loops_without_a_gap() {
 		longest = std::max(longest, run);
 	}
 	CHECK(first < heard.size());
-	CHECK(heard.size() / 2 - first > size_t(3 * file_seconds * output_rate)); // three passes at least
+	CHECK((heard.size() - first) / 2 > size_t(3 * file_seconds * output_rate)); // three passes at least
 	CHECK(longest < 8);
 }
 
@@ -128,7 +133,7 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 	fixture f;
 	f.p->set_repeat(true);
 	f.audio->start_recording();
-	f.p->open(f.file);
+	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
 	Sleep(1200);
 	f.p->set_repeat(false);
 	CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
@@ -145,7 +150,9 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 
 }
 
-int wmain() {
+int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
 		return 1;
 	const test::test_case tests[] = {

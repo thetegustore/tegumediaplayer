@@ -2,11 +2,10 @@
 // renders into a hidden window.
 //
 // Paused seeks wait for the frame at the target to show. Playing seeks wait until the position
-// passes the target. The file must be longer than a few seconds.
+// passes the target. The file must be longer than a few seconds. The FFmpeg plugin in the plugins
+// folder next to this program plays the file, in a process that runs this program.
 //
 //   tegu_seek_bench <file>                              timings
-//   tegu_seek_bench <file> --plugin <folder>            timings with the FFmpeg plugin in the folder,
-//                                                       which plays in this program's process
 //   tegu_seek_bench <file> --snapshot <seconds> <png>   writes the frame at <seconds> to a PNG file
 //   tegu_seek_bench <file> --view <png> <ico>           writes what the window shows, with the
 //                                                       icon as the picture for files without video
@@ -17,7 +16,6 @@
 #include "memory_report.hpp"
 #include "player/clock.hpp"
 #include "player/player.hpp"
-#include "plugins/file_handlers.hpp"
 #include "plugins/plugin_catalog.hpp"
 #include "plugins/plugin_host.hpp"
 #include "reference_audio.hpp"
@@ -181,11 +179,10 @@ int wmain(int argc, wchar_t** argv) {
 	bool snapshot = argc == 5 && std::wcscmp(argv[2], L"--snapshot") == 0;
 	bool view = argc == 5 && std::wcscmp(argv[2], L"--view") == 0;
 	bool memory = argc == 3 && std::wcscmp(argv[2], L"--memory") == 0;
-	bool plugin = argc == 4 && std::wcscmp(argv[2], L"--plugin") == 0;
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
 		return run_plugin_host(argc - 2, argv + 2);
-	if (argc != 2 && !snapshot && !view && !memory && !plugin) {
-		std::fprintf(stderr, "usage: tegu_seek_bench <file> [--plugin <folder> | --snapshot <seconds> <png> | --view <png> <ico> | --memory]\n");
+	if (argc != 2 && !snapshot && !view && !memory) {
+		std::fprintf(stderr, "usage: tegu_seek_bench <file> [--snapshot <seconds> <png> | --view <png> <ico> | --memory]\n");
 		return 2;
 	}
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
@@ -205,14 +202,11 @@ int wmain(int argc, wchar_t** argv) {
 	auto capture = std::make_unique<capture_output>(capture_format);
 	capture_output* audio = capture.get();
 	player p(hwnd, hwnd, std::move(capture));
-	std::string handler = ffmpeg_id;
-	if (plugin) {
-		wchar_t executable[MAX_PATH] = {};
-		GetModuleFileNameW(nullptr, executable, MAX_PATH);
-		p.set_plugins(find_plugins(argv[3]), executable);
-		handler = "ffmpeg";
-	}
-
+	const std::string handler = "ffmpeg";
+	wchar_t executable[MAX_PATH] = {};
+	GetModuleFileNameW(nullptr, executable, MAX_PATH);
+	p.set_plugins(find_plugins(std::filesystem::path(executable).parent_path() / L"plugins"), executable);
+	p.start_plugins({handler}); // as the player's window does once it shows
 	// Opening the file a second time shows whether closing gave back what opening took
 	if (memory) {
 		wait_until([] { return false; }, 1);

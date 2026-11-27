@@ -88,14 +88,13 @@ void every_setting_loads_back() {
 	values.pause_minimized = true;
 	values.opening = open_action::add;
 	values.video = {upscale_filter::nearest, 300, false, 60};
-	values.hardware_decoding = false;
 	values.audio_device = L"{0.0.0.00000000}.{device}";
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
-	values.file_handlers = {{"", ":ffmpeg"}, {"xm", "openmpt"}};
+	values.file_handlers = {{"", "ffmpeg"}, {"xm", "openmpt"}};
 	values.plugin_settings = {{"openmpt", {{"filter", "2"}, {"label", "mine"}}}, {"organya", {{"soundbank", "C:\\bank.wdb"}}}};
 	CHECK(settings_file(folder.path / "settings.json").save(values));
 	CHECK(settings_file(folder.path / "settings.json").load() == values);
@@ -117,6 +116,33 @@ void repeat_from_older_files_carries_over_once() {
 	CHECK(on.save(settings{}));
 	CHECK(!on.repeated_file());
 	CHECK(!nlohmann::json::parse(read_text(path))["playback"].contains("repeat"));
+}
+
+// Files from before the FFmpeg plugin name the built-in FFmpeg player, whose place the plugin took
+void the_built_in_ffmpeg_player_becomes_the_plugin() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"plugins": {"file_handlers": {"mod": ":ffmpeg", "xm": "openmpt"}}})");
+	CHECK((settings_file(path).load().file_handlers == std::vector<remembered_handler>{{"mod", "ffmpeg"}, {"xm", "openmpt"}}));
+}
+
+// The built-in player's hardware decoding option becomes the plugin's, which leaves the video
+// settings on the next save
+void hardware_decoding_moves_to_the_plugin() {
+	temporary_folder folder;
+	std::filesystem::path path = folder.path / "settings.json";
+	write_text(path, R"({"video": {"hardware_decoding": false}})");
+	settings_file file(path);
+	settings values = file.load();
+	CHECK((values.plugin_settings == std::map<std::string, plugin_setting_values>{{"ffmpeg", {{"hardware_decoding", "0"}}}}));
+	CHECK(file.save(values));
+	nlohmann::json saved = nlohmann::json::parse(read_text(path));
+	CHECK(!saved["video"].contains("hardware_decoding"));
+	CHECK(saved["plugins"]["settings"]["ffmpeg"]["hardware_decoding"] == "0");
+
+	// A value of the plugin's own wins
+	write_text(path, R"({"video": {"hardware_decoding": false}, "plugins": {"settings": {"ffmpeg": {"hardware_decoding": "1"}}}})");
+	CHECK(settings_file(path).load().plugin_settings["ffmpeg"]["hardware_decoding"] == "1");
 }
 
 void numbers_out_of_range_come_into_range() {
@@ -148,6 +174,8 @@ int main() {
 		{"unknown_choices_give_defaults", unknown_choices_give_defaults},
 		{"every_setting_loads_back", every_setting_loads_back},
 		{"repeat_from_older_files_carries_over_once", repeat_from_older_files_carries_over_once},
+		{"the_built_in_ffmpeg_player_becomes_the_plugin", the_built_in_ffmpeg_player_becomes_the_plugin},
+		{"hardware_decoding_moves_to_the_plugin", hardware_decoding_moves_to_the_plugin},
 		{"numbers_out_of_range_come_into_range", numbers_out_of_range_come_into_range},
 		{"default_path_is_in_app_data", default_path_is_in_app_data},
 	};

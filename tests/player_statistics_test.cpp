@@ -6,17 +6,22 @@
 #include "audio/capture_output.hpp"
 #include "player/media_info.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 
 #include <windows.h>
 #include <objbase.h>
 
 #include <cstdio>
+#include <cwchar>
 #include <memory>
 
 using namespace tegu;
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_statistics_test <tests/media/short.mkv>\n");
 		return 2;
@@ -34,10 +39,11 @@ int wmain(int argc, wchar_t** argv) {
 	{
 		const audio_output::format device = {48000, 2, 3};
 		player p(hwnd, hwnd, std::make_unique<capture_output>(device));
+		test::use_ffmpeg_plugin(p);
 		CHECK(!p.info());
 		CHECK(p.statistics().video_stream == -1 && p.statistics().bytes_read == 0);
 
-		p.open(argv[1]);
+		p.open(argv[1], 0, test::ffmpeg_plugin_id);
 		for (int i = 0; i < 500 && !p.ended(); i++)
 			Sleep(10);
 		CHECK(p.ended());

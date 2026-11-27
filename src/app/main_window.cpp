@@ -15,7 +15,6 @@
 #include "app/window_proc.hpp"
 #include "player/media_describer.hpp"
 #include "player/media_info.hpp"
-#include "player/media_types.hpp"
 #include "player/player.hpp"
 #include "playlist/playlist_file.hpp"
 #include "plugins/file_handlers.hpp"
@@ -242,6 +241,14 @@ bool main_window::create(int show_command) {
 	}
 	ShowWindow(m_hwnd, show_command);
 	SetTimer(m_hwnd, refresh_timer, refresh_interval_ms, nullptr);
+
+	// A plugin that tries any file is likely to play the first one, so its process starts now
+	std::vector<std::string> fallbacks;
+	for (const plugin_description& plugin : enabled_plugins()) {
+		if (plugin.fallback)
+			fallbacks.push_back(plugin_id(plugin));
+	}
+	m_player->start_plugins(fallbacks);
 	if (m_settings.check_for_updates)
 		check_for_updates(false);
 	return true;
@@ -286,7 +293,7 @@ extension_filter main_window::media_filter() const {
 	for (const plugin_description& plugin : enabled_plugins())
 		plugin_extensions.insert(plugin_extensions.end(), plugin.extensions.begin(), plugin.extensions.end());
 	return [plugin_extensions = std::move(plugin_extensions)](std::string_view extension) {
-		return is_media_extension(extension) || std::find(plugin_extensions.begin(), plugin_extensions.end(), extension) != plugin_extensions.end();
+		return std::find(plugin_extensions.begin(), plugin_extensions.end(), extension) != plugin_extensions.end();
 	};
 }
 
@@ -447,8 +454,8 @@ std::optional<std::string> main_window::choose_handler(const std::wstring& path)
 	std::vector<plugin_description> plugins = enabled_plugins();
 	std::vector<std::string> claiming = claiming_handlers(plugins, path, read_file_header(path));
 	std::string settled = settled_handler(claiming, m_settings.file_handlers, path);
-	if (!settled.empty())
-		return settled;
+	if (!settled.empty() || claiming.empty())
+		return settled; // with no handler, the player says that no plugin plays the file
 
 	std::vector<open_with_prompt::handler> choices;
 	for (const std::string& id : claiming)
@@ -499,7 +506,6 @@ void main_window::apply_settings() {
 	m_player->set_audio_device(m_settings.audio_device);
 	m_player->set_audio_buffer(m_settings.audio_buffer / 1000.0);
 	m_player->set_audio_languages(m_settings.audio_languages);
-	m_player->set_hardware_decoding(m_settings.hardware_decoding);
 	m_player->set_video_options(m_settings.video);
 
 	// The options window applies each change at once, so only a change of the mode themes the
@@ -566,7 +572,6 @@ std::vector<std::string> main_window::open_with_handlers() const {
 		if (plugin.has_role(msg::plays_files))
 			ids.push_back(plugin_id(plugin));
 	}
-	ids.push_back(ffmpeg_id);
 	return ids;
 }
 

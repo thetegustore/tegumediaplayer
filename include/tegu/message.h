@@ -333,7 +333,7 @@ enum : uint16_t {
 
 // What a plugin can do. A player uses a plugin only in the roles it knows.
 enum role_kind : int64_t {
-	plays_files = 1, // plays the formats it declares, in place of the built-in FFmpeg player
+	plays_files = 1, // plays the formats it declares
 	visualizer = 2,  // draws pictures from the audio while a file without video plays
 };
 

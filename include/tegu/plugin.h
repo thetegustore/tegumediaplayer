@@ -2,9 +2,8 @@
 
 // What a plugin DLL for Tegu Media Player is written with. A plugin is a 64-bit DLL in the plugins
 // folder next to tegumediaplayer.exe, which names itself with TEGU_DEFINE_PLUGIN and declares each of
-// its roles: TEGU_PLAYS_FILES for playing the formats it declares in place of the player's built-in
-// FFmpeg player, and TEGU_VISUALIZER for drawing pictures from the audio that plays while a file
-// without video plays. A plugin with options for the user declares them with TEGU_DEFINE_SETTINGS.
+// its roles: TEGU_PLAYS_FILES for playing the formats it declares, and TEGU_VISUALIZER for drawing
+// pictures from the audio that plays while a file without video plays. A plugin with options for the user declares them with TEGU_DEFINE_SETTINGS.
 //
 // The player reads a plugin's info from the DLL file without running any of its code, and picks the
 // plugin for a file by the info's byte patterns and extensions. It loads each plugin in a process of

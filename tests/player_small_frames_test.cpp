@@ -5,12 +5,15 @@
 
 #include "audio/capture_output.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/run.hpp"
 
 #include <windows.h>
 #include <objbase.h>
 
+#include <cwchar>
 #include <memory>
 #include <string>
 
@@ -27,7 +30,8 @@ void it_plays_without_gaps() {
 	HWND window = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 	{
 		player p(window, window, std::make_unique<capture_output>(audio_output::format{44100, 2, 3}, output_buffer));
-		p.open(media);
+		test::use_ffmpeg_plugin(p);
+		p.open(media, 0, test::ffmpeg_plugin_id);
 		Sleep(1200);
 		playback_statistics stats = p.statistics();
 		CHECK(stats.audio_decoded > 0);
@@ -39,6 +43,8 @@ void it_plays_without_gaps() {
 }
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc < 2 || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
 		return 1;
 	media = argv[1];

@@ -116,12 +116,13 @@ IDR_LICENSE_NLOHMANN_JSON RCDATA \"${nlohmann_json_SOURCE_DIR}/LICENSE.MIT\"
 IDR_LICENSE_PUGIXML RCDATA \"${pugixml_SOURCE_DIR}/LICENSE.md\"
 ")
 
-# The file types the player opens, from the list tools/register_file_types.ps1 registers too
+# The file types tools/register_file_types.ps1 registers. The player opens the playlist types itself,
+# and the FFmpeg plugin declares the audio and video types.
 set(media_types_file "${CMAKE_SOURCE_DIR}/res/media_types.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${media_types_file}")
 file(READ "${media_types_file}" media_types_json)
 set(media_type_arrays "")
-foreach(kind IN ITEMS audio video playlist)
+foreach(kind IN ITEMS playlist)
 	string(JSON count LENGTH "${media_types_json}" ${kind})
 	math(EXPR last "${count} - 1")
 	set(quoted "")
@@ -235,12 +236,6 @@ add_library(tegu_core STATIC
 	src/export/plugin_pcm_source.cpp
 	src/player/audio_frame_merger.cpp
 	src/player/clock.cpp
-	src/player/ffmpeg_source/decoder.cpp
-	src/player/ffmpeg_source/describe_media.cpp
-	src/player/ffmpeg_source/ffmpeg_source.cpp
-	src/player/ffmpeg_source/ffmpeg_source_decode.cpp
-	src/player/ffmpeg_source/ffmpeg_source_read.cpp
-	src/player/ffmpeg_source/packet_queue.cpp
 	src/player/folder_cover.cpp
 	src/player/frame_queue.cpp
 	src/player/media_describer.cpp
@@ -381,6 +376,7 @@ if(TEGU_TESTS)
 	tegu_target_defaults(tegu_seek_bench)
 	target_link_libraries(tegu_seek_bench PRIVATE tegu_app winmm psapi)
 	target_include_directories(tegu_seek_bench PRIVATE bench)
+	add_dependencies(tegu_seek_bench ffmpeg_plugin)
 
 	# Draws the control bar into a PNG file from a hidden window
 	add_executable(tegu_bar_snapshot bench/bar_snapshot.cpp res/app.manifest)

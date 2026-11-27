@@ -6,6 +6,8 @@
 
 #include "audio/capture_output.hpp"
 #include "player/player.hpp"
+#include "plugins/plugin_host.hpp"
+#include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 
 #include <windows.h>
@@ -13,12 +15,15 @@
 #include <timeapi.h>
 
 #include <cstdio>
+#include <cwchar>
 #include <memory>
 #include <random>
 
 using namespace tegu;
 
 int wmain(int argc, wchar_t** argv) {
+	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
+		return run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_close_test <media file with audio>\n");
 		return 2;
@@ -37,11 +42,12 @@ int wmain(int argc, wchar_t** argv) {
 	{
 		// The capture output keeps asking for samples between the closes, as a device would
 		player p(hwnd, hwnd, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
+		test::use_ffmpeg_plugin(p);
 		std::mt19937 rng(7);
 		std::uniform_int_distribution<int> open_for(0, 30);
 		std::uniform_int_distribution<int> closed_for(0, 3);
 		for (int i = 0; i < 300; i++) {
-			p.open(argv[1]);
+			p.open(argv[1], 0, test::ffmpeg_plugin_id);
 			Sleep(DWORD(open_for(rng)));
 			p.close();
 			CHECK(!p.has_media());

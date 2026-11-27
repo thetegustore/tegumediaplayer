@@ -1,6 +1,5 @@
 #include "plugins/file_handlers.hpp"
 
-#include "ui_strings.hpp"
 #include "util/utf8.hpp"
 
 #include <algorithm>
@@ -12,8 +11,6 @@ std::string plugin_id(const plugin_description& plugin) {
 }
 
 std::string handler_name(const std::string& handler, std::span<const plugin_description> plugins) {
-	if (handler == ffmpeg_id)
-		return to_utf8(ui_string(str::file_handlers::ffmpeg_name));
 	for (const plugin_description& plugin : plugins) {
 		if (plugin_id(plugin) == handler)
 			return plugin.name;
@@ -27,7 +24,6 @@ std::vector<std::string> claiming_handlers(std::span<const plugin_description> p
 		if (plugin_claims(plugin, file, header))
 			claiming.push_back(plugin_id(plugin));
 	}
-	claiming.push_back(ffmpeg_id);
 	return claiming;
 }
 

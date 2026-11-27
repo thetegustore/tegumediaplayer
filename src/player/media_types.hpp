@@ -5,14 +5,9 @@
 
 namespace tegu {
 
-// The file types the player opens with FFmpeg and as playlists, by extension in lowercase without
-// the dot, as file_extension() gives them. res/media_types.json lists them, and
-// tools/register_file_types.ps1 registers the same types with Windows.
-std::span<const std::string_view> audio_extensions();
-std::span<const std::string_view> video_extensions();
+// The playlist types the player opens, by extension in lowercase without the dot, as
+// file_extension() gives them. res/media_types.json lists them with the audio and video types the
+// FFmpeg plugin declares, and tools/register_file_types.ps1 registers them all with Windows.
 std::span<const std::string_view> playlist_extensions();
-
-// Whether the extension is one of the audio or video types
-bool is_media_extension(std::string_view extension);
 
 }

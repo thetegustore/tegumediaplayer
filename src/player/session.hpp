@@ -112,7 +112,7 @@ struct session {
 		: path(std::move(file_path)), start_position(start), audio_languages(std::move(languages)), video_frames(video_queue_frames, std::move(on_video_frame)), audio_frames(audio_queue_frames) {}
 
 	std::wstring path;
-	std::string handler; // the ID of the plugin that plays the file, or ffmpeg_id
+	std::string handler; // the ID of the plugin that plays the file, or empty when none does
 	int sub_track = 0;   // the part of the file that plays, for a plugin
 	std::wstring playlist; // the playlist file the file came from, empty when it didn't come from one
 	double start_position = 0; // seconds into the media where playback starts
@@ -166,7 +166,7 @@ struct session {
 	double seek_target = 0;
 	seek_mode seek_kind = seek_mode::exact;
 	bool audio_switch_pending = false;
-	bool device_switch_pending = false; // the video decoder opens again, for a new device or decoding mode
+	bool device_switch_pending = false; // the video opens again, for a new device
 
 	// Whether a seek waits for the source or runs there
 	bool seek_requested() {

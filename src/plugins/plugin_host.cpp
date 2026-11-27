@@ -216,7 +216,7 @@ private:
 					close_file(); // the plugin may still use the device until then
 					if (!m_visualizer)
 						use_adapter(open.has_adapter ? &open.adapter : nullptr);
-					open_file(std::string(c.payload.begin() + sizeof(open), c.payload.end()), open.sub_track);
+					open_file(std::string(c.payload.begin() + sizeof(open), c.payload.end()), open.sub_track, open.repeat != 0);
 				} else {
 					fail(to_utf8(ui_string(str::plugin_host::unknown_request)));
 				}
@@ -351,7 +351,7 @@ private:
 		m_functions.message(state, bytes.data(), uint32_t(bytes.size()));
 	}
 
-	void open_file(const std::string& path, int sub_track) {
+	void open_file(const std::string& path, int sub_track, bool repeat) {
 		close_file();
 		if (!m_functions.plays_files()) {
 			fail(m_load_error);
@@ -377,6 +377,14 @@ private:
 		if (!m_opening_media) {
 			fail(to_utf8(ui_string(str::plugin_host::no_media)));
 			return;
+		}
+
+		// A plugin that loops by itself hears of repeat before it reads anything, so it doesn't read
+		// past its loop's end first
+		if (repeat && m_functions.handles_message(msg::repeat)) {
+			message_writer on(msg::repeat);
+			on.add_bool(msg::repeat_field::on, true);
+			send(m_file, on);
 		}
 		const plugin_media& media = *m_opening_media;
 

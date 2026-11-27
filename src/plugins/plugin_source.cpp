@@ -155,7 +155,8 @@ bool plugin_source::open_file() {
 
 	// The plugin process draws frames on the GPU on the same adapter as the player's device
 	std::optional<LUID> adapter = adapter_luid(m_device.Get());
-	open_payload open = {adapter.value_or(LUID{}), adapter ? 1u : 0u, s.sub_track};
+	m_repeat_at_open = m_host.repeat();
+	open_payload open = {adapter.value_or(LUID{}), adapter ? 1u : 0u, s.sub_track, m_repeat_at_open ? 1 : 0};
 	std::string path = to_utf8(s.path);
 	std::vector<uint8_t> payload(sizeof(open));
 	std::memcpy(payload.data(), &open, sizeof(open));
@@ -220,7 +221,7 @@ void plugin_source::publish(const opened_payload& opened) {
 	m_plays_repeat = opened.plays_repeat != 0;
 	m_selects_audio_tracks = opened.selects_audio_tracks != 0;
 	m_handles_seek_mode = opened.handles_seek_mode != 0;
-	m_repeat_sent = false; // a file opens with repeat off
+	m_repeat_sent = m_repeat_at_open; // the open told the plugin
 
 	// A file opened again for a new device stays as the player first learned it
 	if (s.opened)

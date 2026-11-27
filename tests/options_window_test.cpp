@@ -271,7 +271,7 @@ void language_help_is_a_question_mark_with_a_tooltip() {
 void plugins_page_lists_plugins_and_remembered_files() {
 	settings values;
 	values.disabled_plugins = {"chiptune", "gone"};
-	values.file_handlers = {{"xm", "openmpt"}, {"mod", ":ffmpeg"}};
+	values.file_handlers = {{"xm", "openmpt"}, {"mod", "gone"}};
 	fixture f(values);
 	HWND plugins = f.list_view(0);
 	HWND files = f.list_view(1);
@@ -281,7 +281,7 @@ void plugins_page_lists_plugins_and_remembered_files() {
 	CHECK(ListView_GetCheckState(plugins, 0) && !ListView_GetCheckState(plugins, 1));
 	CHECK(ListView_GetItemCount(files) == 2);
 	CHECK(f.cell(files, 0, 0) == L".xm" && f.cell(files, 0, 1) == L"OpenMPT");
-	CHECK(f.cell(files, 1, 1) == ui_string(str::file_handlers::ffmpeg_name));
+	CHECK(f.cell(files, 1, 1) == L"gone"); // a plugin the player didn't find shows its ID
 	CHECK(f.changes == 0);
 
 	// A plugin the player didn't find stays turned off
@@ -298,13 +298,13 @@ void turning_a_plugin_off_takes_effect_at_once() {
 
 void forget_drops_a_remembered_file() {
 	settings values;
-	values.file_handlers = {{"xm", "openmpt"}, {"mod", ":ffmpeg"}};
+	values.file_handlers = {{"xm", "openmpt"}, {"mod", "chiptune"}};
 	fixture f(values);
 	ListView_SetItemState(f.list_view(1), 0, LVIS_SELECTED, LVIS_SELECTED);
 	HWND forget = FindWindowExW(f.window.page_area(), nullptr, L"BUTTON", ui_string(str::plugins_page::forget).data());
 	f.send(WM_COMMAND, MAKEWPARAM(0, BN_CLICKED), reinterpret_cast<LPARAM>(forget));
 	CHECK(f.changes == 1);
-	CHECK((f.changed.file_handlers == std::vector<remembered_handler>{{"mod", ":ffmpeg"}}));
+	CHECK((f.changed.file_handlers == std::vector<remembered_handler>{{"mod", "chiptune"}}));
 }
 
 void a_plugins_settings_get_a_page_under_plugins() {
@@ -459,7 +459,6 @@ void save_keeps_every_setting() {
 	values.pause_minimized = true;
 	values.opening = open_action::add;
 	values.video = {upscale_filter::nearest, 300, false, 60};
-	values.hardware_decoding = false;
 	values.audio_device = L"{0.0.0.00000000}.{a device that isn't plugged in}";
 	values.volume_step = 2;
 	values.remember_volume = false;

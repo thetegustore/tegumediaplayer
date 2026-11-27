@@ -11,6 +11,10 @@ namespace {
 
 using json = nlohmann::json;
 
+// Settings files from before the FFmpeg plugin name the built-in FFmpeg player whose place it took
+constexpr char builtin_ffmpeg_id[] = ":ffmpeg";
+constexpr char ffmpeg_plugin_id[] = "ffmpeg";
+
 // How the file names each choice
 constexpr enum_name<duration_display> duration_names[] = {
 	{duration_display::total, "total"},
@@ -75,7 +79,6 @@ settings settings_file::load() {
 	read_in_range(video, "sdr_white", sdr_white_range, v.video.sdr_white);
 	read_bool(video, "hdr", v.video.hdr);
 	read_in_range(video, "hdr_brightness", hdr_brightness_range, v.video.hdr_brightness);
-	read_bool(video, "hardware_decoding", v.hardware_decoding);
 
 	const json* audio = find_object(document, "audio");
 	std::string device;
@@ -93,7 +96,7 @@ settings settings_file::load() {
 	if (const json* handlers = plugins ? find_object(*plugins, "file_handlers") : nullptr) {
 		for (const auto& [extension, handler] : handlers->items()) {
 			if (handler.is_string())
-				v.file_handlers.push_back({extension, handler.get<std::string>()});
+				v.file_handlers.push_back({extension, handler.get<std::string>() == builtin_ffmpeg_id ? std::string(ffmpeg_plugin_id) : handler.get<std::string>()});
 		}
 	}
 
@@ -109,6 +112,10 @@ settings settings_file::load() {
 			}
 		}
 	}
+
+	// The built-in player's hardware decoding option, until the FFmpeg plugin has a value of its own
+	if (auto hardware_decoding = video ? video->find("hardware_decoding") : json::const_iterator(); video && hardware_decoding != video->end() && hardware_decoding->is_boolean())
+		v.plugin_settings[ffmpeg_plugin_id].try_emplace("hardware_decoding", hardware_decoding->get<bool>() ? "1" : "0");
 	return v;
 }
 
@@ -148,7 +155,7 @@ bool settings_file::save(const settings& v) {
 	video["sdr_white"] = v.video.sdr_white;
 	video["hdr"] = v.video.hdr;
 	video["hdr_brightness"] = v.video.hdr_brightness;
-	video["hardware_decoding"] = v.hardware_decoding;
+	video.erase("hardware_decoding"); // the FFmpeg plugin's setting since it took the built-in player's place
 
 	json& audio = object_at(document, "audio");
 	audio["device"] = to_utf8(v.audio_device);

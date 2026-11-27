@@ -24,7 +24,6 @@ struct device_host final : source_host {
 		std::lock_guard lock(mutex);
 		return device.Get();
 	}
-	bool hardware_decoding() const override { return true; }
 	bool repeat() const override { return false; }
 	void audio_started(session&) override {}
 	double audio_frame_seconds() const override { return 0; }
