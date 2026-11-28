@@ -276,13 +276,19 @@ audio_output::format wasapi_output::playing_format() const {
 	return m_playing_format;
 }
 
+audio_output::device_detail wasapi_output::playing_detail() const {
+	std::lock_guard lock(m_device_mutex);
+	return m_playing_detail;
+}
+
 double wasapi_output::largest_request() const {
 	return m_largest_request;
 }
 
-void wasapi_output::set_playing(const format& fmt, double largest_request) {
+void wasapi_output::set_playing(const format& fmt, const device_detail& detail, double largest_request) {
 	std::lock_guard lock(m_device_mutex);
 	m_playing_format = fmt;
+	m_playing_detail = detail;
 	m_largest_request = largest_request;
 }
 
@@ -335,7 +341,7 @@ void wasapi_output::thread_main() {
 			WaitForSingleObject(m_wake, 1000);
 			continue;
 		}
-		set_playing(dev.fmt, double(dev.buffer_frames) / dev.fmt.sample_rate);
+		set_playing(dev.fmt, {dev.exclusive ? output_mode::exclusive : output_mode::shared, dev.type}, double(dev.buffer_frames) / dev.fmt.sample_rate);
 		std::vector<float> converted; // the source's float samples, for a device that takes others
 
 		bool running = false;
@@ -401,7 +407,7 @@ void wasapi_output::thread_main() {
 		}
 		if (running)
 			dev.client->Stop();
-		set_playing({}, 0);
+		set_playing({}, {}, 0);
 	}
 
 	CloseHandle(buffer_event);
@@ -462,7 +468,7 @@ bool wasapi_output::play_spatial(IMMDevice* device, HANDLE buffer_event) {
 	}
 
 	format fmt = {int(object_format->nSamplesPerSec), int(channels.size()), layouts::channel_mask(speakers)};
-	set_playing(fmt, double(largest) / fmt.sample_rate);
+	set_playing(fmt, {output_mode::spatial, sample_type::float32}, double(largest) / fmt.sample_rate);
 	std::vector<float> interleaved;
 	std::vector<float*> buffers(channels.size());
 	bool running = false;
@@ -512,7 +518,7 @@ bool wasapi_output::play_spatial(IMMDevice* device, HANDLE buffer_event) {
 	}
 	if (running)
 		stream->Stop();
-	set_playing({}, 0);
+	set_playing({}, {}, 0);
 	return true;
 }
 

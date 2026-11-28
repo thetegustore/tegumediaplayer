@@ -41,12 +41,12 @@
 		{
 			"name": "dist",
 			"configurePreset": "dist",
-			"targets": ["install", "dist_zip"]
+			"targets": ["install_player", "dist_zip"]
 		},
 		{
 			"name": "sdk",
 			"configurePreset": "sdk",
-			"targets": ["install", "sdk_zips"]
+			"targets": ["install_player", "sdk_zips"]
 		},
 		{
 			"name": "asan",

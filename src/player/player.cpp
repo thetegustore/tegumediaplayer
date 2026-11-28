@@ -549,8 +549,10 @@ playback_statistics player::statistics() const {
 	st.audio_stream = s->audio_stream;
 	st.gpu_decoding = s->stats.gpu_decoding;
 	st.video_format = s->stats.video_format_name();
-	if (st.audio_stream >= 0)
+	if (st.audio_stream >= 0) {
 		st.output = m_audio->playing_format();
+		st.output_detail = m_audio->playing_detail();
+	}
 
 	st.bytes_read = s->stats.bytes_read;
 	st.read_rate = s->stats.read_rate;

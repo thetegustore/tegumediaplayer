@@ -44,6 +44,7 @@ and makes no zip, so a build in development can't end up on the releases page.
    ```powershell
    cmake --preset dist
    cmake --build --preset dist
+   cmake --build build\dist
    ctest --test-dir build\dist
    ```
 

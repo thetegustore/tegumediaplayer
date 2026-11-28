@@ -48,6 +48,7 @@ struct playback_statistics {
 	bool gpu_decoding = false;   // the video decodes on the graphics card
 	std::string video_format;    // the name of the pixel format of the decoded video, if known
 	audio_output::format output; // what the audio device plays, all zero while none is open
+	audio_output::device_detail output_detail; // how the device plays it
 
 	int64_t bytes_read = 0;
 	double read_rate = 0; // bits per second over the last second

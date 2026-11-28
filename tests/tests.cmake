@@ -48,7 +48,7 @@ foreach(target IN ITEMS about_window_test media_info_window_test resource_text_t
 endforeach()
 # Strings of its own, after the player's, for the characters and placeholders the player's lack
 tegu_string_table("${CMAKE_SOURCE_DIR}/tests/strings" 60000 "${strings_dir}/test_strings.rc" "${strings_dir}/test_strings.hpp")
-target_sources(ui_string_test PRIVATE "${strings_dir}/test_strings.rc")
+target_sources(ui_string_test PRIVATE "${strings_dir}/test_strings.rc" "${strings_dir}/test_strings.hpp")
 add_executable(player_close_test tests/player_close_test.cpp res/app.manifest)
 tegu_target_defaults(player_close_test)
 target_include_directories(player_close_test PRIVATE tests)

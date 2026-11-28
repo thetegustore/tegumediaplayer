@@ -4,8 +4,16 @@
 	"graphics_card": "Graphics card",
 	"processor": "Processor",
 	"decoded_pixel_format": "Decoded pixel format",
-	"output_to_device": "Output to the device",
-	"output_format": "{0} Hz, {1} channels",
+	"output_to_device": "Output mode",
+	"output_format": "{0} Hz, {1} channels, {2}, {3}",
+	"shared": "shared",
+	"exclusive": "exclusive",
+	"spatial": "spatial sound",
+	"float32": "32-bit float",
+	"int32": "32-bit",
+	"int24_in_32": "24-bit in 32-bit",
+	"int24": "24-bit",
+	"int16": "16-bit",
 	"playing_stream": "{0} (playing)",
 	"title": "Codec"
 }

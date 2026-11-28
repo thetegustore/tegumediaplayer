@@ -5,9 +5,9 @@
 	"video": "Video",
 	"decoded_frames": "Decoded frames",
 	"shown_frames": "Shown frames",
-	"skipped_frames": "Frames skipped to keep up",
+	"skipped_frames": "Skipped frames",
 	"audio": "Audio",
 	"decoded_blocks": "Decoded blocks",
-	"audio_gaps": "Gaps where audio wasn't decoded in time",
+	"audio_gaps": "Gaps",
 	"title": "Statistics"
 }

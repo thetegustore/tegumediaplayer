@@ -31,6 +31,7 @@ public:
 	void set_mode(output_mode mode) override;
 	void set_source_format(const format& fmt) override;
 	format playing_format() const override;
+	device_detail playing_detail() const override;
 	double largest_request() const override;
 
 private:
@@ -39,7 +40,7 @@ private:
 	void thread_main();
 	void request(std::atomic<bool>& flag);
 	std::wstring device_id();
-	void set_playing(const format& fmt, double largest_request);
+	void set_playing(const format& fmt, const device_detail& detail, double largest_request);
 
 	// Has the source fill the frames, or fills them with silence without a source
 	void fill(float* out, uint32_t frames, const format& fmt, double delay);
@@ -57,6 +58,7 @@ private:
 	// Of the device the output thread has open. The output asks for its whole buffer at most, which
 	// the player reads for each audio frame a source queues.
 	format m_playing_format;
+	device_detail m_playing_detail;
 	std::atomic<double> m_largest_request = 0;
 
 	std::thread m_thread;

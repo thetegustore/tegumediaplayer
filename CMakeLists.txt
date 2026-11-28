@@ -229,9 +229,21 @@ file(CONFIGURE OUTPUT "${generated_dir}/media_type_lists.hpp" CONTENT "#pragma o
 # The text the player shows, from the string files of its one language. The resource compiler ends
 # each string with a null, which ui_string() promises. Target options don't reach the resource
 # compiler, so the flag goes in the flags of every resource.
-include(tools/string_table.cmake)
 string(APPEND CMAKE_RC_FLAGS " /n")
 set(strings_dir "${generated_dir}/strings")
+
+# Writes the string table of the JSON files in the folder at build time, with IDs from first_id. Only
+# a new or removed file runs CMake again.
+function(tegu_string_table strings_dir first_id rc_file header_file)
+	file(GLOB files CONFIGURE_DEPENDS "${strings_dir}/*.json")
+	add_custom_command(
+		OUTPUT "${rc_file}" "${header_file}"
+		COMMAND "${CMAKE_COMMAND}" "-DSTRINGS_DIR=${strings_dir}" "-DFIRST_ID=${first_id}" "-DRC_FILE=${rc_file}" "-DHEADER_FILE=${header_file}"
+			-P "${CMAKE_SOURCE_DIR}/tools/string_table.cmake"
+		DEPENDS ${files} "${CMAKE_SOURCE_DIR}/tools/string_table.cmake"
+		COMMENT "Writing the string table of ${strings_dir}"
+		VERBATIM)
+endfunction()
 tegu_string_table("${CMAKE_SOURCE_DIR}/res/strings/en" 1 "${strings_dir}/ui_strings.rc" "${strings_dir}/ui_strings.hpp")
 
 # FFmpeg's headers, with the owning pointers of plugins/ffmpeg/ffmpeg.hpp, and its libraries, for the
@@ -363,12 +375,15 @@ add_library(tegu_core STATIC
 	src/video/renderer_convert.cpp
 	src/video/renderer_output.cpp
 	src/video/video_format.cpp
+	"${strings_dir}/ui_strings.hpp"
 	${shader_headers})
 tegu_target_defaults(tegu_core)
 target_include_directories(tegu_core PUBLIC src include "${strings_dir}" PRIVATE "${generated_dir}" res)
 
-# Each program that links the core gets the string table and the bundled default HRTF
-target_sources(tegu_core INTERFACE "${strings_dir}/ui_strings.rc" "${generated_dir}/default_hrtf.rc")
+# Each program that links the core gets the string table and the bundled default HRTF. They compile
+# once, and the libraries that link the core don't take them in.
+add_library(tegu_core_resources OBJECT "${strings_dir}/ui_strings.rc" "${generated_dir}/default_hrtf.rc")
+target_sources(tegu_core INTERFACE "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:$<TARGET_OBJECTS:tegu_core_resources>>")
 target_link_libraries(tegu_core
 	PUBLIC d3d11 dxgi avrt ole32 shlwapi windowscodecs
 	PRIVATE tegu_mysofa tegu_pffft)
@@ -506,6 +521,15 @@ install(FILES "${libmysofa_SOURCE_DIR}/LICENSE" DESTINATION ${tegu_player_dir}/l
 install(FILES "${pffft_SOURCE_DIR}/LICENSE.txt" DESTINATION ${tegu_player_dir}/licenses RENAME pffft.txt)
 install(FILES "${zlib_SOURCE_DIR}/LICENSE" DESTINATION ${tegu_player_dir}/licenses RENAME zlib.txt)
 install(FILES res/licenses/th-koeln-ku100.txt res/licenses/kdtree.txt DESTINATION ${tegu_player_dir}/licenses)
+
+# Installs after building only the player and the plugins that come with it. The install target
+# builds everything first, and in the presets with link-time code generation that relinks each test
+# whenever the core changes.
+add_custom_target(install_player
+	COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}"
+	USES_TERMINAL
+	VERBATIM)
+add_dependencies(install_player tegumediaplayer)
 if(TEGU_SDK)
 	# The SDK's own files are a component of their own, so they can be packed without the player
 	install(DIRECTORY include/tegu DESTINATION include COMPONENT sdk)

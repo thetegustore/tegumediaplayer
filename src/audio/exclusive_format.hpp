@@ -8,15 +8,6 @@
 
 namespace tegu {
 
-// How a device in exclusive mode stores each sample, as the device takes them in shared mode's place
-enum class sample_type {
-	float32,
-	int32,
-	int24_in_32, // 24 valid bits at the top of 32
-	int24,       // packed in 3 bytes
-	int16,
-};
-
 // The bytes a sample of the type takes
 size_t sample_bytes(sample_type type);
 

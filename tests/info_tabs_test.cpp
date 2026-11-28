@@ -50,6 +50,7 @@ void codec_marks_the_playing_streams_and_how_they_play() {
 	stats.gpu_decoding = true;
 	stats.video_format = "nv12";
 	stats.output = {48000, 2, 3};
+	stats.output_detail = {output_mode::exclusive, sample_type::int16};
 	std::vector<info_group> groups = codec_groups(two_streams(), stats);
 	CHECK(groups.size() == 3);
 	if (groups.size() != 3)
@@ -67,7 +68,7 @@ void codec_marks_the_playing_streams_and_how_they_play() {
 	CHECK(groups[1].fields.size() == 1);
 
 	CHECK(groups[2].title == format_ui_string(s::playing_stream, format_ui_string(s::stream, 2, audio_kind)));
-	std::vector<info_field> audio = {{L"Codec", L"Opus"}, {std::wstring(ui_string(s::output_to_device)), format_ui_string(s::output_format, 48000, 2)}};
+	std::vector<info_field> audio = {{L"Codec", L"Opus"}, {std::wstring(ui_string(s::output_to_device)), format_ui_string(s::output_format, 48000, 2, ui_string(s::exclusive), ui_string(s::int16))}};
 	CHECK(groups[2].fields == audio);
 }
 

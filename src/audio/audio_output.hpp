@@ -17,6 +17,16 @@ enum class output_mode {
 	spatial,   // through Windows' spatial sound, such as Windows Sonic, with a channel for each static object
 };
 
+// How the device stores each sample. Shared mode and spatial sound take 32-bit float, and a device in
+// exclusive mode takes what it can.
+enum class sample_type {
+	float32,
+	int32,
+	int24_in_32, // 24 valid bits at the top of 32
+	int24,       // packed in 3 bytes
+	int16,
+};
+
 // Where the player's audio goes. An output asks its source for interleaved 32-bit float samples on
 // a thread of its own, at the pace it plays them.
 class audio_output {
@@ -48,6 +58,15 @@ public:
 	// The format the output plays now, the same one it passes to its source. All zero while it has
 	// no device open.
 	virtual format playing_format() const = 0;
+
+	// How the output plays on its device now, which may be shared where another mode was asked for
+	struct device_detail {
+		output_mode mode = output_mode::shared;
+		sample_type type = sample_type::float32;
+
+		bool operator==(const device_detail&) const = default;
+	};
+	virtual device_detail playing_detail() const { return {}; }
 
 	// The most seconds of audio the output asks its source for in one call, such as to fill its
 	// whole buffer after a flush. 0 while it has no device open.
