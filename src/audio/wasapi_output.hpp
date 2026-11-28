@@ -9,10 +9,12 @@
 
 #include <windows.h>
 
+struct IMMDevice;
+
 namespace tegu {
 
-// Plays audio through shared-mode WASAPI on the chosen device, or on the default device. When the
-// device in use changes or disappears, the output reopens on the device it should now use.
+// Plays audio through WASAPI on the chosen device, or on the default device, in the mode chosen.
+// When the device in use changes or disappears, the output reopens on the device it should now use.
 class wasapi_output final : public audio_output {
 public:
 	wasapi_output();
@@ -26,6 +28,8 @@ public:
 	void flush() override;
 	void set_device(const std::wstring& id) override;
 	void set_buffer_length(double seconds) override;
+	void set_mode(output_mode mode) override;
+	void set_source_format(const format& fmt) override;
 	format playing_format() const override;
 	double largest_request() const override;
 
@@ -35,12 +39,20 @@ private:
 	void thread_main();
 	void request(std::atomic<bool>& flag);
 	std::wstring device_id();
-	double buffer_length();
 	void set_playing(const format& fmt, double largest_request);
+
+	// Has the source fill the frames, or fills them with silence without a source
+	void fill(float* out, uint32_t frames, const format& fmt, double delay);
+
+	// Plays through the device's spatial sound until the output reopens or quits. Returns false
+	// without playing when the device has no spatial sound turned on.
+	bool play_spatial(IMMDevice* device, HANDLE buffer_event);
 
 	mutable std::mutex m_device_mutex;
 	std::wstring m_device_id; // empty for the default device
 	double m_buffer_length = default_buffer_milliseconds / 1000.0; // seconds asked of the device
+	output_mode m_mode = output_mode::shared;
+	format m_source_format; // which exclusive mode asks the device for first
 
 	// Of the device the output thread has open. The output asks for its whole buffer at most, which
 	// the player reads for each audio frame a source queues.

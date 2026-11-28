@@ -163,6 +163,15 @@ public:
 	// the device may give a longer buffer.
 	void set_audio_buffer(double seconds);
 
+	// How the audio plays on the device: shared, exclusive or through spatial sound
+	void set_output_mode(output_mode mode);
+
+	// Seconds the speakers take to play audio on top of what the device reports, such as over
+	// Bluetooth. The audio counts as heard that much later, and video waits for it. A delay that
+	// isn't a finite number of 0 or more is ignored.
+	double audio_delay() const { return m_audio_delay; }
+	void set_audio_delay(double seconds);
+
 	// Language tags, such as "jpn", in order of preference. Opening a file starts on the first audio
 	// track tagged with one of them, else on the track the source picks.
 	void set_audio_languages(std::vector<std::string> languages);
@@ -276,6 +285,7 @@ private:
 	std::atomic<double> m_speed = 1.0;
 	std::atomic<bool> m_muted = false;
 	std::atomic<bool> m_limiter = true;
+	std::atomic<double> m_audio_delay = 0;
 	std::atomic<std::shared_ptr<const audio_conversion>> m_audio_conversion{std::make_shared<const audio_conversion>()};
 	std::atomic<std::shared_ptr<const replay_gain_options>> m_replay_gain{std::make_shared<const replay_gain_options>()};
 

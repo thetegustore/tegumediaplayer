@@ -6,6 +6,8 @@
 #include "plugins/plugin_source.hpp"
 #include "ui_strings.hpp"
 
+#include <tegu/layouts.h>
+
 #include <algorithm>
 
 namespace tegu {
@@ -458,6 +460,15 @@ void player::set_audio_buffer(double seconds) {
 	m_audio->set_buffer_length(seconds);
 }
 
+void player::set_output_mode(output_mode mode) {
+	m_audio->set_mode(mode);
+}
+
+void player::set_audio_delay(double seconds) {
+	if (std::isfinite(seconds) && seconds >= 0)
+		m_audio_delay = seconds;
+}
+
 double player::audio_frame_seconds() const {
 	return audio_queue_requests * m_audio->largest_request() * m_speed / audio_queue_frames;
 }
@@ -570,6 +581,8 @@ void player::wake_presenter() {
 }
 
 void player::audio_started(session& s) {
+	int channels = s.audio_ambisonic.active() ? s.audio_ambisonic.total_channels() : int(s.audio_speakers.size());
+	m_audio->set_source_format({s.audio_sample_rate, channels, layouts::channel_mask(s.audio_speakers)});
 	m_audio->set_source([this, &s](float* out, uint32_t frames, const audio_output::format& fmt, double delay) {
 		fill_audio(s, out, frames, fmt, delay);
 	});

@@ -36,7 +36,6 @@ tegu_speaker speaker_of_number(int64_t number);
 
 // The speakers of a WAVEFORMATEXTENSIBLE channel mask, in the order of its bits
 speaker_layout speakers_of_mask(uint32_t mask);
-
 // The layout FFmpeg gives the channel count when nothing names the speakers, which plugins from
 // before speaker lists meant with a channel mask of 0. A count FFmpeg has no layout for gets
 // speakers of unknown position.

@@ -10,6 +10,13 @@ namespace tegu {
 // heard after at most the buffer's length.
 inline constexpr int default_buffer_milliseconds = 40;
 
+// How an output plays on its device
+enum class output_mode {
+	shared,    // through the Windows mixer, at the mixer's rate and speakers
+	exclusive, // with the device to itself, at the source's rate and speakers where the device takes them
+	spatial,   // through Windows' spatial sound, such as Windows Sonic, with a channel for each static object
+};
+
 // Where the player's audio goes. An output asks its source for interleaved 32-bit float samples on
 // a thread of its own, at the pace it plays them.
 class audio_output {
@@ -53,6 +60,14 @@ public:
 	// Plays on the device with this endpoint ID, or on the default device for an empty ID or while
 	// the device is missing. Outputs that don't play on a device ignore it.
 	virtual void set_device(const std::wstring& /*id*/) {}
+
+	// Plays in the mode from now on. A mode the device can't play in plays shared. Outputs that don't
+	// play on a device ignore it.
+	virtual void set_mode(output_mode /*mode*/) {}
+
+	// The rate and speakers of the audio the source gives, which exclusive mode asks the device for
+	// first. A channel mask of 0 has the device's speakers.
+	virtual void set_source_format(const format& /*fmt*/) {}
 };
 
 }

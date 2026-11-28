@@ -123,6 +123,7 @@ void player::fill_audio(session& s, float* out, uint32_t frames, const audio_out
 	double replay_gain = info ? replay_gain_factor(info->replay_gain, *m_replay_gain.load()) : 1;
 	float gain = float(volume * volume * volume * replay_gain);
 
+	delay += m_audio_delay;
 	uint32_t written = 0;
 	double first_pts = NAN; // of out[0], had the device played the buffer without gaps
 	int first_serial = -1;

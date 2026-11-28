@@ -157,6 +157,9 @@ settings settings_file::load() {
 	read_in_range(audio, "volume_step", volume_step_range, v.volume_step);
 	read_bool(audio, "remember_volume", v.remember_volume);
 	read_bool(audio, "limiter", v.limiter);
+	read_bool(audio, "exclusive_mode", v.exclusive_mode);
+	read_bool(audio, "spatial_sound", v.spatial_sound);
+	read_in_range(audio, "audio_delay", audio_delay_range, v.audio_delay);
 	read_enum(audio, "resampler", resampler_names, v.conversion.resampler);
 	read_in_range(audio, "filter_length", filter_length_range, v.conversion.zero_crossings);
 	read_bool(audio, "keep_pitch", v.conversion.keep_pitch);
@@ -257,6 +260,9 @@ bool settings_file::save(const settings& v) {
 	audio["volume_step"] = v.volume_step;
 	audio["remember_volume"] = v.remember_volume;
 	audio["limiter"] = v.limiter;
+	audio["exclusive_mode"] = v.exclusive_mode;
+	audio["spatial_sound"] = v.spatial_sound;
+	audio["audio_delay"] = v.audio_delay;
 	audio["resampler"] = name_of(resampler_names, v.conversion.resampler);
 	audio["filter_length"] = v.conversion.zero_crossings;
 	audio["keep_pitch"] = v.conversion.keep_pitch;

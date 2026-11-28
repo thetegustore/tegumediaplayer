@@ -304,10 +304,12 @@ add_library(tegu_core STATIC
 	src/audio/convolver.cpp
 	src/audio/crossfeed.cpp
 	src/audio/crossover.cpp
+	src/audio/exclusive_format.cpp
 	src/audio/hrtf.cpp
 	src/audio/hrtf_loader.cpp
 	src/audio/peak_limiter.cpp
 	src/audio/resampler.cpp
+	src/audio/spatial_objects.cpp
 	src/audio/speaker_layout.cpp
 	src/audio/time_stretch.cpp
 	src/audio/wasapi_output.cpp

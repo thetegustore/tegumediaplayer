@@ -507,6 +507,8 @@ void main_window::apply_settings() {
 	m_player->set_replay_gain(m_settings.replay_gain);
 	m_player->set_audio_device(m_settings.audio_device);
 	m_player->set_audio_buffer(m_settings.audio_buffer / 1000.0);
+	m_player->set_output_mode(m_settings.exclusive_mode ? output_mode::exclusive : m_settings.spatial_sound ? output_mode::spatial : output_mode::shared);
+	m_player->set_audio_delay(m_settings.audio_delay / 1000.0);
 	m_player->set_audio_languages(m_settings.audio_languages);
 	m_player->set_video_options(m_settings.video);
 

@@ -121,6 +121,9 @@ public:
 		m_rows.add_heading(ui_string(s::output_heading).data());
 		m_device = m_rows.add_choice(ui_string(s::device_label).data(), names);
 		m_buffer = m_rows.add_number(ui_string(s::buffer_label).data(), audio_buffer_range, ui_string(s::milliseconds_unit).data());
+		m_exclusive = m_rows.add_check(ui_string(s::exclusive_mode).data(), ui_string(s::exclusive_mode_help).data());
+		m_spatial = m_rows.add_check(ui_string(s::spatial_sound).data(), ui_string(s::spatial_sound_help).data());
+		m_delay = m_rows.add_number(ui_string(s::audio_delay_label).data(), audio_delay_range, ui_string(s::milliseconds_unit).data(), ui_string(s::audio_delay_help).data());
 		m_rows.add_heading(ui_string(s::volume_heading).data());
 		m_volume_step = m_rows.add_number(ui_string(s::step_label).data(), volume_step_range, ui_string(s::percent_unit).data());
 		m_remember_volume = m_rows.add_check(ui_string(s::remember_volume).data());
@@ -164,7 +167,8 @@ public:
 			return true;
 		}
 		bool choice = control == m_speaker_layout || control == m_resampler || control == m_replay_gain;
-		if ((choice && code == CBN_SELCHANGE) || (control == m_mono && code == BN_CLICKED)) {
+		bool check = control == m_mono || control == m_exclusive || control == m_spatial;
+		if ((choice && code == CBN_SELCHANGE) || (check && code == BN_CLICKED)) {
 			enable_rows();
 			return true;
 		}
@@ -197,6 +201,9 @@ public:
 		fill_layouts(values.conversion.speaker_layout);
 
 		set_number(m_buffer, values.audio_buffer);
+		set_checked(m_exclusive, values.exclusive_mode);
+		set_checked(m_spatial, values.spatial_sound);
+		set_number(m_delay, values.audio_delay);
 		set_number(m_volume_step, values.volume_step);
 		set_checked(m_remember_volume, values.remember_volume);
 		set_checked(m_limiter, values.limiter);
@@ -235,6 +242,9 @@ public:
 		int device = selected(m_device);
 		values.audio_device = device >= 0 && size_t(device) < m_device_ids.size() ? m_device_ids[size_t(device)] : L"";
 		values.audio_buffer = number(m_buffer);
+		values.exclusive_mode = checked(m_exclusive);
+		values.spatial_sound = checked(m_spatial);
+		values.audio_delay = number(m_delay);
 		values.volume_step = number(m_volume_step);
 		values.remember_volume = checked(m_remember_volume);
 		values.limiter = checked(m_limiter);
@@ -318,6 +328,14 @@ private:
 	// Grays out each option that the other options leave without effect. While neither the chosen
 	// layout nor the device names the speakers, the options that depend on them stay on.
 	void enable_rows() {
+		// Exclusive mode leaves spatial sound out. Spatial sound renders for headphones itself, on
+		// channels of its own, and asks for no buffer.
+		bool spatial = checked(m_spatial) && !checked(m_exclusive);
+		m_rows.enable(m_spatial, !checked(m_exclusive));
+		m_rows.enable(m_buffer, !spatial);
+		m_rows.enable(m_virtualization, !spatial);
+		m_rows.enable(m_crossfeed, !spatial);
+
 		speaker_layout speakers = layout_of_name(selected_layout());
 		if (speakers.empty())
 			speakers = layout_of_name(device_layout_name());
@@ -346,6 +364,9 @@ private:
 	std::vector<std::string> m_layout_ids;     // in the order of the speaker layout list
 	HWND m_device = nullptr;
 	HWND m_buffer = nullptr;
+	HWND m_exclusive = nullptr;
+	HWND m_spatial = nullptr;
+	HWND m_delay = nullptr;
 	HWND m_volume_step = nullptr;
 	HWND m_remember_volume = nullptr;
 	HWND m_limiter = nullptr;

@@ -5,6 +5,7 @@
 //   plugin_player_test <folder holding tegu_test_plugin.dll>
 
 #include "audio/capture_output.hpp"
+#include "player/clock.hpp"
 #include "player/media_info.hpp"
 #include "player/player.hpp"
 #include "plugins/plugin_host.hpp"
@@ -497,6 +498,24 @@ void surround_is_virtualized_without_a_gap() {
 	CHECK(count > 0 && std::sqrt(difference / double(count)) > 0.01);
 }
 
+// An audio delay of 300 ms sets the position, which the audio clock gives, that far behind the time
+// that passed, and the frame on screen follows it
+void the_audio_delay_moves_the_clock_and_video_follows() {
+	fixture f;
+	f.open(L"delay.tegutest", "tone");
+	CHECK(f.wait_until([&] { return f.p->has_media() && f.p->position() > 0.2; }, 4));
+	double before = f.p->position();
+	double start = clock_time();
+	f.p->set_audio_delay(0.3);
+	Sleep(600);
+	double position = f.p->position();
+	double expected = before + (clock_time() - start) - 0.3;
+	CHECK(std::fabs(position - expected) < 0.05);
+	if (std::fabs(position - expected) >= 0.05)
+		std::fprintf(stderr, "  position %g, expected %g\n", position, expected);
+	CHECK(std::fabs(f.p->frame_time() - position) < 0.1);
+}
+
 // The file's ReplayGain tags set its level while it plays: -6.02 dB halves it, and a preamp that
 // would pass the tagged peak of 0.25 stops at four times the level
 void replay_gain_tags_set_the_level_while_playing() {
@@ -883,6 +902,7 @@ int wmain(int argc, wchar_t** argv) {
 		{"binaural_layout_skips_virtualization_and_crossfeed", binaural_layout_skips_virtualization_and_crossfeed},
 		{"surround_is_virtualized_without_a_gap", surround_is_virtualized_without_a_gap},
 		{"replay_gain_tags_set_the_level_while_playing", replay_gain_tags_set_the_level_while_playing},
+		{"the_audio_delay_moves_the_clock_and_video_follows", the_audio_delay_moves_the_clock_and_video_follows},
 		{"a_channel_of_unknown_position_is_silent", a_channel_of_unknown_position_is_silent},
 		{"more_than_two_channels_without_speakers_fail_to_open", more_than_two_channels_without_speakers_fail_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},

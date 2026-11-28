@@ -92,6 +92,9 @@ void every_setting_loads_back() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
+	values.exclusive_mode = true;
+	values.spatial_sound = true;
+	values.audio_delay = 250;
 	values.conversion = {resampler_kind::cubic, 32, false, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true, true, L"C:\\hrtf\\kemar.sofa", crossfeed_level::cmoy};
 	values.replay_gain = {replay_gain_mode::album, 6, -8, false};
 	values.audio_languages = {"jpn", "eng"};
@@ -181,10 +184,11 @@ void numbers_out_of_range_come_into_range() {
 	write_text(path, R"({"audio": {"subwoofer_crossover": "off"}})");
 	CHECK(settings_file(path).load().conversion.subwoofer_crossover == 0);
 
-	write_text(path, R"({"audio": {"replay_gain_preamp": 99, "replay_gain_untagged": -99}})");
+	write_text(path, R"({"audio": {"replay_gain_preamp": 99, "replay_gain_untagged": -99, "audio_delay": -5}})");
 	values = settings_file(path).load();
 	CHECK(values.replay_gain.preamp == replay_gain_range.max);
 	CHECK(values.replay_gain.untagged_gain == replay_gain_range.min);
+	CHECK(values.audio_delay == audio_delay_range.min);
 }
 
 void default_path_is_in_app_data() {

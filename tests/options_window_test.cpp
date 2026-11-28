@@ -503,6 +503,8 @@ void save_keeps_every_setting() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
+	values.exclusive_mode = true;
+	values.audio_delay = 120;
 	values.conversion = {resampler_kind::linear, 48, false, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true, true, L"C:\\hrtf\\custom.sofa", crossfeed_level::jmeier};
 	values.replay_gain = {replay_gain_mode::album, 6, -8, false};
 	values.audio_languages = {"jpn", "eng"};

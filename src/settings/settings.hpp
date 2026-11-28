@@ -50,6 +50,7 @@ inline constexpr int_range sdr_white_range = {80, 500};
 inline constexpr int_range hdr_brightness_range = {10, 200};
 inline constexpr int_range filter_length_range = {resampler::min_zero_crossings, resampler::max_zero_crossings};
 inline constexpr int_range balance_range = {-100, 100};
+inline constexpr int_range audio_delay_range = {0, 1000}; // milliseconds
 inline constexpr int_range replay_gain_range = {-20, 20}; // decibels of the preamp and the untagged gain
 
 // What the user sets in the options window, kept between runs. Each value has its default here, for
@@ -81,6 +82,9 @@ struct settings {
 	int volume_step = 5; // percent
 	bool remember_volume = true; // a run starts at the volume and mute of the last, but no louder than 100%
 	bool limiter = true;
+	bool exclusive_mode = false; // the device plays only the player's audio, at the file's format where it takes it
+	bool spatial_sound = false;  // through the spatial sound Windows has on for the device
+	int audio_delay = 0;         // milliseconds the speakers take on top of what the device reports
 	audio_conversion conversion; // the resampler and the downmix levels
 	replay_gain_options replay_gain;
 	std::vector<std::string> audio_languages; // language tags in order of preference, such as "jpn"
