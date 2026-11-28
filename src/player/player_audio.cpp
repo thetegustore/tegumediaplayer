@@ -107,7 +107,9 @@ void player::fill_audio(session& s, float* out, uint32_t frames, const audio_out
 	size_t channels = size_t(fmt.channels);
 	double rate = fmt.sample_rate;
 	float volume = m_muted ? 0.0f : m_volume.load();
-	float gain = volume * volume * volume;
+	std::shared_ptr<const media_info> info = s.info.load();
+	double replay_gain = info ? replay_gain_factor(info->replay_gain, *m_replay_gain.load()) : 1;
+	float gain = float(volume * volume * volume * replay_gain);
 
 	uint32_t written = 0;
 	double first_pts = NAN; // of out[0], had the device played the buffer without gaps

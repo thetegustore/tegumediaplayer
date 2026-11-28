@@ -25,8 +25,9 @@ public:
 		std::vector<float> first;
 	};
 
-	// Reads the stream of the file at the UTF-8 path, converted to the layout and the rate
-	loop_start_reader(std::string path, int stream_index, int64_t loop_start, const AVChannelLayout& layout, int rate);
+	// Reads the stream of the file at the UTF-8 path, converted to the layout and the rate, with the
+	// dynamic range compression open_codec turns on with compress
+	loop_start_reader(std::string path, int stream_index, int64_t loop_start, const AVChannelLayout& layout, int rate, bool compress);
 	~loop_start_reader();
 
 	loop_start_reader(const loop_start_reader&) = delete;
@@ -50,6 +51,7 @@ private:
 	int64_t m_loop_start;
 	AVChannelLayout m_layout = {};
 	int m_rate;
+	bool m_compress;
 	parts m_parts;
 	av::packet_ptr m_packet{av_packet_alloc()};
 	av::frame_ptr m_frame{av_frame_alloc()};

@@ -4,8 +4,8 @@
 
 namespace tegu::ffmpeg_plugin {
 
-loop_start_reader::loop_start_reader(std::string path, int stream_index, int64_t loop_start, const AVChannelLayout& layout, int rate)
-	: m_path(std::move(path)), m_stream_index(stream_index), m_loop_start(loop_start), m_rate(rate) {
+loop_start_reader::loop_start_reader(std::string path, int stream_index, int64_t loop_start, const AVChannelLayout& layout, int rate, bool compress)
+	: m_path(std::move(path)), m_stream_index(stream_index), m_loop_start(loop_start), m_rate(rate), m_compress(compress) {
 	av_channel_layout_copy(&m_layout, &layout);
 }
 
@@ -24,7 +24,7 @@ bool loop_start_reader::open() {
 		ic->streams[i]->discard = int(i) == m_stream_index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
 	m_parts.stream = ic->streams[m_stream_index];
 	std::string error;
-	av::codec_context_ptr ctx = open_codec(m_parts.stream, nullptr, 0, error);
+	av::codec_context_ptr ctx = open_codec(m_parts.stream, nullptr, 0, m_compress, error);
 	if (!ctx)
 		return false;
 	m_parts.decoder = std::make_unique<packet_decoder>(std::move(ctx));

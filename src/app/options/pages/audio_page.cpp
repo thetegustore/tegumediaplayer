@@ -35,6 +35,12 @@ constexpr choice_item<upmix_mode> upmixes[] = {
 	{upmix_mode::matrix, str::audio_page::upmix_matrix},
 };
 
+constexpr choice_item<replay_gain_mode> replay_gain_modes[] = {
+	{replay_gain_mode::off, str::audio_page::replay_gain_off},
+	{replay_gain_mode::track, str::audio_page::replay_gain_track},
+	{replay_gain_mode::album, str::audio_page::replay_gain_album},
+};
+
 constexpr choice_item<crossfeed_level> crossfeeds[] = {
 	{crossfeed_level::off, str::audio_page::crossfeed_off},
 	{crossfeed_level::standard, str::audio_page::crossfeed_default},
@@ -142,6 +148,11 @@ public:
 		m_virtualization = m_rows.add_check(ui_string(s::virtualization).data(), ui_string(s::virtualization_help).data());
 		m_hrtf_path = m_rows.add_path(ui_string(s::hrtf_file_label).data(), m_hrtf_browse, ui_string(s::hrtf_file_help).data());
 		m_crossfeed = m_rows.add_choice(ui_string(s::crossfeed_label).data(), choice_names(crossfeeds), ui_string(s::crossfeed_help).data());
+		m_rows.add_heading(ui_string(s::levels_heading).data());
+		m_replay_gain = m_rows.add_choice(ui_string(s::replay_gain_label).data(), choice_names(replay_gain_modes), ui_string(s::replay_gain_help).data());
+		m_preamp = m_rows.add_number(ui_string(s::preamp_label).data(), replay_gain_range, ui_string(s::decibels_unit).data(), ui_string(s::preamp_help).data());
+		m_untagged_gain = m_rows.add_number(ui_string(s::untagged_gain_label).data(), replay_gain_range, ui_string(s::decibels_unit).data(), ui_string(s::untagged_gain_help).data());
+		m_replay_gain_clipping = m_rows.add_check(ui_string(s::prevent_clipping).data(), ui_string(s::replay_gain_clipping_help).data());
 		m_rows.add_heading(ui_string(s::speed_heading).data());
 		m_resampler = m_rows.add_choice(ui_string(s::resampler_label).data(), choice_names(resamplers), ui_string(s::resampler_help).data());
 		m_filter_length = m_rows.add_number(ui_string(s::filter_length_label).data(), filter_length_range, ui_string(s::zero_crossings_unit).data());
@@ -205,6 +216,11 @@ public:
 		SetWindowTextW(m_hrtf_path, values.conversion.hrtf_path.c_str());
 		select_value(m_crossfeed, crossfeeds, values.conversion.crossfeed);
 
+		select_value(m_replay_gain, replay_gain_modes, values.replay_gain.mode);
+		set_number(m_preamp, int(std::lround(values.replay_gain.preamp)));
+		set_number(m_untagged_gain, int(std::lround(values.replay_gain.untagged_gain)));
+		set_checked(m_replay_gain_clipping, values.replay_gain.prevent_clipping);
+
 		select_value(m_resampler, resamplers, values.conversion.resampler);
 		set_number(m_filter_length, values.conversion.zero_crossings);
 
@@ -237,6 +253,11 @@ public:
 		values.conversion.headphone_virtualization = checked(m_virtualization);
 		values.conversion.hrtf_path = window_text(m_hrtf_path);
 		values.conversion.crossfeed = selected_value(m_crossfeed, crossfeeds);
+
+		values.replay_gain.mode = selected_value(m_replay_gain, replay_gain_modes);
+		values.replay_gain.preamp = number(m_preamp);
+		values.replay_gain.untagged_gain = number(m_untagged_gain);
+		values.replay_gain.prevent_clipping = checked(m_replay_gain_clipping);
 
 		values.conversion.resampler = selected_value(m_resampler, resamplers);
 		values.conversion.zero_crossings = number(m_filter_length);
@@ -296,6 +317,10 @@ private:
 	HWND m_hrtf_path = nullptr;
 	HWND m_hrtf_browse = nullptr;
 	HWND m_crossfeed = nullptr;
+	HWND m_replay_gain = nullptr;
+	HWND m_preamp = nullptr;
+	HWND m_untagged_gain = nullptr;
+	HWND m_replay_gain_clipping = nullptr;
 	HWND m_resampler = nullptr;
 	HWND m_filter_length = nullptr;
 	HWND m_languages = nullptr;

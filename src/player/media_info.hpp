@@ -1,5 +1,6 @@
 #pragma once
 
+#include "player/replay_gain.hpp"
 #include "ui_strings.hpp"
 #include "util/pixel_image.hpp"
 #include "util/text_compare.hpp"
@@ -35,6 +36,7 @@ struct media_info {
 	pixel_image cover;                // the file's cover art, scaled to fit cover_size, if it has any
 	std::vector<info_field> file;     // the file as a whole and its container
 	std::vector<info_field> tags;     // the file's own tags, such as its title
+	replay_gain_tags replay_gain;     // the loudness the tags give
 	std::vector<info_field> chapters; // the start time of each, then its title
 	std::vector<info_field> sub_tracks; // the name of each, then anything about it, such as its length
 	std::vector<stream_info> streams;

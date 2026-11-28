@@ -69,7 +69,7 @@ void wrong_types_give_defaults() {
 void unknown_choices_give_defaults() {
 	temporary_folder folder;
 	std::filesystem::path path = folder.path / "settings.json";
-	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}, "audio": {"speaker_layout": "99.9", "upmix": "surround", "subwoofer_crossover": "low", "crossfeed": "extreme"}})");
+	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}, "audio": {"speaker_layout": "99.9", "upmix": "surround", "subwoofer_crossover": "low", "crossfeed": "extreme", "replay_gain": "loudest"}})");
 	CHECK(settings_file(path).load() == settings{});
 }
 
@@ -93,6 +93,7 @@ void every_setting_loads_back() {
 	values.remember_volume = false;
 	values.limiter = false;
 	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true, true, L"C:\\hrtf\\kemar.sofa", crossfeed_level::cmoy};
+	values.replay_gain = {replay_gain_mode::album, 6, -8, false};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"", "ffmpeg"}, {"xm", "openmpt"}};
@@ -179,6 +180,11 @@ void numbers_out_of_range_come_into_range() {
 
 	write_text(path, R"({"audio": {"subwoofer_crossover": "off"}})");
 	CHECK(settings_file(path).load().conversion.subwoofer_crossover == 0);
+
+	write_text(path, R"({"audio": {"replay_gain_preamp": 99, "replay_gain_untagged": -99}})");
+	values = settings_file(path).load();
+	CHECK(values.replay_gain.preamp == replay_gain_range.max);
+	CHECK(values.replay_gain.untagged_gain == replay_gain_range.min);
 }
 
 void default_path_is_in_app_data() {

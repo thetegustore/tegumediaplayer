@@ -105,6 +105,9 @@ private:
 	// where both streams are and passing over what the player already has
 	void reopen_video();
 
+	// Opens the audio decoder again when its compression differs from the setting
+	void reopen_audio();
+
 	// Stream time in seconds as time in the media
 	double media_time(int64_t timestamp, AVRational time_base) const;
 

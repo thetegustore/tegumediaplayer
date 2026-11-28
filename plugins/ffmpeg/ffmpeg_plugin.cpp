@@ -109,4 +109,5 @@ TEGU_PLAYS_ANY_FILE(TEGU_FFMPEG_EXTENSIONS, 0, tegu::ffmpeg_plugin::get_plugin)
 TEGU_ENCODES(tegu::ffmpeg_plugin::get_encoder, tegu::ffmpeg_plugin::encoder_formats)
 
 TEGU_DEFINE_SETTINGS(tegu::ffmpeg_plugin::options,
-	TEGU_TOGGLE(hardware_decoding, "Enable hardware acceleration", true))
+	TEGU_TOGGLE(hardware_decoding, "Enable hardware acceleration", true),
+	TEGU_HELP(TEGU_TOGGLE(compress_dynamic_range, "Compress dynamic range", false), "Plays AC-3 and E-AC-3 audio with the compression the stream carries, which brings quiet and loud parts closer together."))

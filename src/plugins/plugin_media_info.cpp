@@ -253,6 +253,8 @@ media_info plugin_file_messages::info(const std::wstring& path, const std::strin
 		info.file.push_back({std::wstring(ui_string(s::length)), format_time(media.duration, media.duration >= 3600)});
 	info.file.insert(info.file.end(), m_file.begin(), m_file.end());
 	info.tags = m_tags;
+	for (const info_field& tag : info.tags)
+		read_replay_gain_tag(info.replay_gain, tag.key.empty() ? tag.name : tag.key, tag.value);
 	info.chapters = m_chapters;
 
 	// Sub-tracks the plugin names none for get their number

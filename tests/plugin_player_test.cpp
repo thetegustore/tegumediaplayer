@@ -497,6 +497,31 @@ void surround_is_virtualized_without_a_gap() {
 	CHECK(count > 0 && std::sqrt(difference / double(count)) > 0.01);
 }
 
+// The file's ReplayGain tags set its level while it plays: -6.02 dB halves it, and a preamp that
+// would pass the tagged peak of 0.25 stops at four times the level
+void replay_gain_tags_set_the_level_while_playing() {
+	fixture f;
+	f.p->set_limiter(false);
+	f.p->set_repeat(true);
+	f.open(L"replay_gain.tegutest", "replay_gain");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }, 4));
+
+	auto level = [&](const replay_gain_options& options) {
+		f.p->set_replay_gain(options);
+		Sleep(120);
+		f.audio->start_recording();
+		Sleep(200);
+		return channel_rms(f.audio->stop_recording(), 2, 0);
+	};
+	double off = level({});
+	CHECK(off > 0.05);
+	replay_gain_options track;
+	track.mode = replay_gain_mode::track;
+	CHECK(std::fabs(level(track) / off - 0.5) < 0.005);
+	track.preamp = 20;
+	CHECK(std::fabs(level(track) / off - 4) < 0.04);
+}
+
 // The tone is on the channel of unknown position only, which no speaker plays, and the media
 // information notes the channel
 void a_channel_of_unknown_position_is_silent() {
@@ -857,6 +882,7 @@ int wmain(int argc, wchar_t** argv) {
 		{"speaker_settings_apply_while_playing", speaker_settings_apply_while_playing},
 		{"binaural_layout_skips_virtualization_and_crossfeed", binaural_layout_skips_virtualization_and_crossfeed},
 		{"surround_is_virtualized_without_a_gap", surround_is_virtualized_without_a_gap},
+		{"replay_gain_tags_set_the_level_while_playing", replay_gain_tags_set_the_level_while_playing},
 		{"a_channel_of_unknown_position_is_silent", a_channel_of_unknown_position_is_silent},
 		{"more_than_two_channels_without_speakers_fail_to_open", more_than_two_channels_without_speakers_fail_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},

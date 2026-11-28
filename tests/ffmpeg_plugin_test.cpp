@@ -1,7 +1,6 @@
-// The FFmpeg plugin: the samples it decodes against a reference decoder, the frames it shows after
-// seeks, loops joined to the sample, the audio track in the user's language and turning hardware
-// decoding off. The plugin process is this program, run with plugin_host_argument. The audio goes to
-// memory and the window stays hidden.
+// The FFmpeg plugin, checked against FFmpeg's own decoders and through the player. The plugin process
+// is this program, run with plugin_host_argument. The audio goes to memory and the window stays
+// hidden.
 //
 //   ffmpeg_plugin_test <folder of the test media>
 
@@ -11,6 +10,7 @@
 #include "plugins/plugin_host.hpp"
 #include "plugins/plugin_media_info.hpp"
 #include "plugins/plugin_process.hpp"
+#include "support/ac3_file.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/ffmpeg_reference.hpp"
@@ -399,6 +399,70 @@ void the_audio_track_in_the_users_language_plays() {
 }
 
 // Turning hardware decoding off while a video plays goes on from the same place, decoded in software
+double rms(const std::vector<float>& samples) {
+	double sum = 0;
+	for (float s : samples)
+		sum += double(s) * s;
+	return samples.empty() ? 0 : std::sqrt(sum / double(samples.size()));
+}
+
+// AC-3 with a dynamic range word of -6 dB in every frame decodes through the plugin to the samples
+// FFmpeg's decoder gives with its drc_scale at 0 and at 1, for compression off and on. FFmpeg's own
+// decodes differ by the word, which shows the file carries it.
+void ac3_compression_decodes_as_ffmpegs() {
+	std::vector<plugin_description> plugins = test::ffmpeg_plugin();
+	CHECK(plugins.size() == 1);
+	if (plugins.empty())
+		return;
+	test::temporary_folder folder;
+	std::filesystem::path path = folder.path / L"compressed.ac3";
+	CHECK(test::write_ac3_with_dynamic_range(path, 0xE0, 40));
+
+	std::optional<test::ffmpeg_audio> full = test::decode_with_ffmpeg(path, {{"drc_scale", "0"}});
+	std::optional<test::ffmpeg_audio> compressed = test::decode_with_ffmpeg(path, {{"drc_scale", "1"}});
+	CHECK(full && compressed);
+	if (!full || !compressed)
+		return;
+	CHECK(std::fabs(rms(compressed->samples) / rms(full->samples) - 0.5) < 0.01);
+
+	for (bool compress : {false, true}) {
+		std::string error;
+		std::unique_ptr<plugin_pcm_source> plugin = plugin_pcm_source::open(test::executable_path(), plugins.front(), {"1", compress ? "1" : "0"}, path.wstring(), 0, -1, error);
+		CHECK(plugin != nullptr);
+		if (!plugin)
+			continue;
+		std::optional<everything> got = read_all(*plugin);
+		const std::vector<float>& expected = compress ? compressed->samples : full->samples;
+		CHECK(got && got->samples == expected);
+	}
+}
+
+// Turning compression on while AC-3 plays halves the level of a stream whose word is -6 dB
+void ac3_compression_turns_on_while_playing() {
+	fixture f;
+	std::filesystem::path path = f.folder.path / L"compressed.ac3";
+	CHECK(test::write_ac3_with_dynamic_range(path, 0xE0, 40));
+	f.p->set_limiter(false);
+	f.p->set_repeat(true);
+	f.p->open(path.wstring(), 0, plugin_id);
+	CHECK(wait_until([&] { return f.p->has_media(); }, 6));
+
+	auto level = [&] {
+		Sleep(300);
+		f.output->start_recording();
+		Sleep(200);
+		return rms(f.output->stop_recording());
+	};
+	double full = level();
+	CHECK(full > 0.05);
+	// The audio the player already holds plays out first
+	f.p->set_plugin_settings({{plugin_id, {{"compress_dynamic_range", "1"}}}});
+	bool halved = false;
+	for (int i = 0; i < 10 && !halved; i++)
+		halved = std::fabs(level() / full - 0.5) < 0.01;
+	CHECK(halved);
+}
+
 void hardware_decoding_turns_off_while_playing() {
 	fixture f;
 	f.open(L"short.mkv");
@@ -653,6 +717,8 @@ int wmain(int argc, wchar_t** argv) {
 		{"repeat_plays_the_same_passes_without_a_gap", repeat_plays_the_same_passes_without_a_gap},
 		{"the_audio_track_in_the_users_language_plays", the_audio_track_in_the_users_language_plays},
 		{"hardware_decoding_turns_off_while_playing", hardware_decoding_turns_off_while_playing},
+		{"ac3_compression_decodes_as_ffmpegs", ac3_compression_decodes_as_ffmpegs},
+		{"ac3_compression_turns_on_while_playing", ac3_compression_turns_on_while_playing},
 		{"each_loop_joins_to_the_sample", each_loop_joins_to_the_sample},
 		{"a_seek_into_the_loop_goes_on_looping", a_seek_into_the_loop_goes_on_looping},
 		{"turning_repeat_off_ends_at_the_end_of_the_pass", turning_repeat_off_ends_at_the_end_of_the_pass},

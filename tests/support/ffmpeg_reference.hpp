@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace tegu::test {
@@ -20,7 +22,8 @@ struct ffmpeg_audio {
 	std::vector<float> samples;
 };
 
-inline std::optional<ffmpeg_audio> decode_with_ffmpeg(const std::filesystem::path& path) {
+// The decoder opens with the options, such as {{"drc_scale", "0"}}
+inline std::optional<ffmpeg_audio> decode_with_ffmpeg(const std::filesystem::path& path, std::initializer_list<std::pair<const char*, const char*>> decoder_options = {}) {
 	AVFormatContext* opened = nullptr;
 	if (avformat_open_input(&opened, to_utf8(path.wstring()).c_str(), nullptr, nullptr) < 0)
 		return std::nullopt;
@@ -38,7 +41,12 @@ inline std::optional<ffmpeg_audio> decode_with_ffmpeg(const std::filesystem::pat
 	if (avcodec_parameters_to_context(codec.get(), stream->codecpar) < 0)
 		return std::nullopt;
 	codec->pkt_timebase = stream->time_base;
-	if (avcodec_open2(codec.get(), decoder, nullptr) < 0)
+	AVDictionary* options = nullptr;
+	for (const auto& [key, value] : decoder_options)
+		av_dict_set(&options, key, value, 0);
+	int opened_codec = avcodec_open2(codec.get(), decoder, &options);
+	av_dict_free(&options);
+	if (opened_codec < 0)
 		return std::nullopt;
 
 	ffmpeg_audio result;

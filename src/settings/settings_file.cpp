@@ -6,6 +6,7 @@
 #include "util/utf8.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace tegu {
 
@@ -61,9 +62,22 @@ constexpr enum_name<crossfeed_level> crossfeed_names[] = {
 	{crossfeed_level::jmeier, "jmeier"},
 };
 
+constexpr enum_name<replay_gain_mode> replay_gain_names[] = {
+	{replay_gain_mode::off, "off"},
+	{replay_gain_mode::track, "track"},
+	{replay_gain_mode::album, "album"},
+};
+
 void read_in_range(const json* parent, const char* key, int_range range, int& out) {
 	read_integer(parent, key, out);
 	out = std::clamp(out, range.min, range.max);
+}
+
+// Whole decibels in the range
+void read_decibels(const json* parent, const char* key, int_range range, double& out) {
+	int decibels = int(std::lround(out));
+	read_in_range(parent, key, range, decibels);
+	out = decibels;
 }
 
 // A downmix level, as decibels or "off", from the steps the options offer up to 0 dB
@@ -163,6 +177,10 @@ settings settings_file::load() {
 	read_string(audio, "hrtf_path", hrtf_path);
 	v.conversion.hrtf_path = from_utf8(hrtf_path);
 	read_enum(audio, "crossfeed", crossfeed_names, v.conversion.crossfeed);
+	read_enum(audio, "replay_gain", replay_gain_names, v.replay_gain.mode);
+	read_decibels(audio, "replay_gain_preamp", replay_gain_range, v.replay_gain.preamp);
+	read_decibels(audio, "replay_gain_untagged", replay_gain_range, v.replay_gain.untagged_gain);
+	read_bool(audio, "replay_gain_prevent_clipping", v.replay_gain.prevent_clipping);
 	read_strings(audio, "languages", v.audio_languages);
 
 	// Remembered handlers map extensions to handler IDs, and entries of other types are left out
@@ -253,6 +271,10 @@ bool settings_file::save(const settings& v) {
 	audio["headphone_virtualization"] = v.conversion.headphone_virtualization;
 	audio["hrtf_path"] = to_utf8(v.conversion.hrtf_path);
 	audio["crossfeed"] = name_of(crossfeed_names, v.conversion.crossfeed);
+	audio["replay_gain"] = name_of(replay_gain_names, v.replay_gain.mode);
+	audio["replay_gain_preamp"] = int(std::lround(v.replay_gain.preamp));
+	audio["replay_gain_untagged"] = int(std::lround(v.replay_gain.untagged_gain));
+	audio["replay_gain_prevent_clipping"] = v.replay_gain.prevent_clipping;
 	audio["languages"] = v.audio_languages;
 
 	json& plugins = object_at(document, "plugins");

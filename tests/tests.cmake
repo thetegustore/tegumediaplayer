@@ -2,7 +2,7 @@
 # showing any window.
 
 enable_testing()
-foreach(subject IN ITEMS about_window ambisonics app_state app_state_file audio_frame_merger audio_tap channel_mix chroma_siting clock control_bar crossover dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list h273 info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt option_rows options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_media_info plugin_protocol plugin_settings png_file resampler resource_text settings_file shared_texture speaker_layout text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
+foreach(subject IN ITEMS about_window ambisonics app_state app_state_file audio_frame_merger audio_tap channel_mix chroma_siting clock control_bar crossover dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list h273 info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt option_rows options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_media_info plugin_protocol plugin_settings png_file replay_gain resampler resource_text settings_file shared_texture speaker_layout text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
 	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
 	tegu_target_defaults(${subject}_test)
 	target_include_directories(${subject}_test PRIVATE tests)

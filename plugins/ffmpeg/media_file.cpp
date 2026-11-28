@@ -154,7 +154,7 @@ std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char*
 
 bool media_file::open_audio(int stream_index, std::string& error) {
 	AVStream* st = m_format->streams[stream_index];
-	av::codec_context_ptr ctx = open_codec(st, nullptr, 0, error);
+	av::codec_context_ptr ctx = open_codec(st, nullptr, 0, settings().compress_dynamic_range, error);
 	if (!ctx)
 		return false;
 
@@ -180,7 +180,7 @@ bool media_file::open_audio(int stream_index, std::string& error) {
 bool media_file::open_video(int stream_index, std::string& error) {
 	AVStream* st = m_format->streams[stream_index];
 	ID3D11Device* device = gpu_device(m_host, settings());
-	av::codec_context_ptr ctx = open_codec(st, device, int(decoded_ahead), error);
+	av::codec_context_ptr ctx = open_codec(st, device, int(decoded_ahead), false, error);
 	if (!ctx)
 		return false;
 	st->discard = AVDISCARD_DEFAULT;
@@ -210,7 +210,7 @@ bool media_file::open_video(int stream_index, std::string& error) {
 	// and FFmpeg fell back to software on one thread, the video decodes from the start again in
 	// software on every thread. A file that can't seek goes on as it is.
 	if (!m_output && m_gpu && seek_to(0)) {
-		if (av::codec_context_ptr software = open_codec(st, nullptr, 0, error)) {
+		if (av::codec_context_ptr software = open_codec(st, nullptr, 0, false, error)) {
 			m_video->replace(std::move(software));
 			m_gpu = false;
 		}
@@ -285,7 +285,7 @@ void media_file::worker_main() {
 		// The loop's start, a little at a time, which nothing else waits for until the loop's end
 		if (!wants_video() && wants_loop_start()) {
 			if (!m_loop_reader)
-				m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate);
+				m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate, settings().compress_dynamic_range);
 			loop_start_reader* reader = m_loop_reader.get();
 			lock.unlock();
 			reader->step();
@@ -414,7 +414,7 @@ bool media_file::jump_to_loop_start() {
 
 	// The worker has usually made the loop's start ready, and else it is made ready here
 	if (!m_loop_reader)
-		m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate);
+		m_loop_reader = std::make_unique<loop_start_reader>(m_path, m_loop_stream, m_loop->start, m_audio_layout, m_audio_rate, settings().compress_dynamic_range);
 	while (m_loop_reader->step()) {
 	}
 	bool ready = m_loop_reader->ready();
@@ -672,6 +672,9 @@ int media_file::select_audio_track(int index) {
 }
 
 void media_file::settings_changed() {
+	if (m_audio && has_range_compression(m_audio_stream->codecpar->codec_id))
+		reopen_audio();
+
 	// Video in memory stays there until the next file, as only the player's textures take frames
 	// from the GPU decoder
 	if (!m_video || !m_output || !m_output->format().gpu)
@@ -681,10 +684,24 @@ void media_file::settings_changed() {
 		reopen_video();
 }
 
+void media_file::reopen_audio() {
+	// AC-3 frames decode on their own, so a new decoder takes over at the next packet. Only the
+	// overlap with the frame before is lost.
+	pause_worker();
+	double scale = 0;
+	bool compressed = av_opt_get_double(m_audio->context()->priv_data, "drc_scale", 0, &scale) >= 0 && scale > 0;
+	if (compressed != settings().compress_dynamic_range) {
+		std::string error;
+		if (av::codec_context_ptr ctx = open_codec(m_audio_stream, nullptr, 0, settings().compress_dynamic_range, error))
+			m_audio->replace(std::move(ctx));
+	}
+	resume_worker();
+}
+
 void media_file::reopen_video() {
 	ID3D11Device* device = gpu_device(m_host, settings());
 	std::string error;
-	av::codec_context_ptr ctx = open_codec(m_video_stream, device, int(decoded_ahead), error);
+	av::codec_context_ptr ctx = open_codec(m_video_stream, device, int(decoded_ahead), false, error);
 	if (!ctx)
 		return;
 

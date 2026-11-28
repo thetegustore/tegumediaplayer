@@ -20,7 +20,11 @@ int gpu_mark = 0;
 
 }
 
-av::codec_context_ptr open_codec(const AVStream* stream, ID3D11Device* device, int held_frames, std::string& error) {
+bool has_range_compression(AVCodecID codec) {
+	return codec == AV_CODEC_ID_AC3 || codec == AV_CODEC_ID_EAC3;
+}
+
+av::codec_context_ptr open_codec(const AVStream* stream, ID3D11Device* device, int held_frames, bool compress, std::string& error) {
 	const AVCodec* codec = avcodec_find_decoder(stream->codecpar->codec_id);
 	if (!codec) {
 		error = std::string("FFmpeg has no ") + avcodec_get_name(stream->codecpar->codec_id) + " decoder";
@@ -53,6 +57,11 @@ av::codec_context_ptr open_codec(const AVStream* stream, ID3D11Device* device, i
 			}
 		}
 	}
+
+	// FFmpeg's AC-3 decoders scale the stream's compression by drc_scale, from 0 for none to 1 for
+	// all of it
+	if (has_range_compression(codec->id))
+		av_opt_set_double(ctx->priv_data, "drc_scale", compress ? 1.0 : 0.0, 0);
 
 	if (int ret = avcodec_open2(ctx.get(), codec, nullptr); ret < 0) {
 		error = std::string("the ") + codec->name + " decoder can't open: " + av::error_string(ret);

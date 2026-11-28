@@ -324,6 +324,7 @@ add_library(tegu_core STATIC
 	src/player/player_audio.cpp
 	src/player/player_export.cpp
 	src/player/player_present.cpp
+	src/player/replay_gain.cpp
 	src/plugins/audio_tap.cpp
 	src/plugins/file_handlers.cpp
 	src/plugins/plugin_catalog.cpp

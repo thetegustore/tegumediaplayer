@@ -6,6 +6,7 @@
 #include "export/export_format.hpp"
 #include "export/pcm_source.hpp"
 #include "player/media_source.hpp"
+#include "player/replay_gain.hpp"
 #include "player/seek_mode.hpp"
 #include "plugins/audio_tap.hpp"
 #include "plugins/file_handlers.hpp"
@@ -143,6 +144,11 @@ public:
 	bool limiter() const { return m_limiter; }
 	void set_limiter(bool on) { m_limiter = on; }
 
+	// How the file's ReplayGain tags set its level, on top of the volume. A change takes effect at
+	// once.
+	replay_gain_options replay_gain() const { return *m_replay_gain.load(); }
+	void set_replay_gain(const replay_gain_options& options) { m_replay_gain = std::make_shared<const replay_gain_options>(options); }
+
 	// How the audio is resampled and mixed into the device's speakers. A change takes effect at once,
 	// and a change of the resampler starts it over.
 	audio_conversion conversion() const { return *m_audio_conversion.load(); }
@@ -270,6 +276,7 @@ private:
 	std::atomic<bool> m_muted = false;
 	std::atomic<bool> m_limiter = true;
 	std::atomic<std::shared_ptr<const audio_conversion>> m_audio_conversion{std::make_shared<const audio_conversion>()};
+	std::atomic<std::shared_ptr<const replay_gain_options>> m_replay_gain{std::make_shared<const replay_gain_options>()};
 
 	// Options the source and the presenter thread take up when they next need them
 	std::mutex m_options_mutex;

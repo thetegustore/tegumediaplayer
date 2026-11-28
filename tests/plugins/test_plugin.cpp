@@ -29,6 +29,7 @@
 //               tone on the last only
 //   unnamed_6ch six channels of the tone without speakers
 //   wide_pixels the tone with pixels twice as wide as they are high
+//   replay_gain the tone with a ReplayGain track gain of -6.0206 dB and a track peak of 0.25
 //
 // It also encodes mono and stereo to three formats: teguraw writes the float samples as they come,
 // tegucrash crashes and tegufail fails at the first samples.
@@ -292,6 +293,10 @@ void describe(const tegu::host& host, const std::string& mode, const test_settin
 	host.info(tegu::msg::tag_group, "Title", mode);
 	if (mode == "tone")
 		host.tag("Album artist", "album_artist", "Test Album Artist");
+	if (mode == "replay_gain") {
+		host.tag("ReplayGain track gain", "REPLAYGAIN_TRACK_GAIN", "-6.0206 dB");
+		host.tag("ReplayGain track peak", "REPLAYGAIN_TRACK_PEAK", "0.25");
+	}
 	host.info(tegu::msg::file_group, "Settings", std::string(s.loud ? "loud" : "quiet") + ", shape " + std::to_string(s.shape) + ", " + s.label + ", " + s.sample_file + ", " + s.sample_folder);
 	if (mode == "details") {
 		host.info(tegu::msg::video_group, 0, "Codec", "Test video");
