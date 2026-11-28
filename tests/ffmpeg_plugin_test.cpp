@@ -9,12 +9,15 @@
 #include "export/plugin_pcm_source.hpp"
 #include "player/player.hpp"
 #include "plugins/plugin_host.hpp"
+#include "plugins/plugin_media_info.hpp"
+#include "plugins/plugin_process.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/ffmpeg_reference.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 #include "util/png_file.hpp"
+#include "util/utf8.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -25,6 +28,7 @@
 #include <cwchar>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 
 using namespace tegu;
@@ -413,6 +417,223 @@ void hardware_decoding_turns_off_while_playing() {
 	CHECK(wait_until([&] { return !f.p->statistics().gpu_decoding; }, 2));
 }
 
+// Encodes an Ogg/Opus file with channel mapping family 2 (1st-order AmbiX, optionally with a
+// head-locked extra stereo pair) using FFmpeg's libopus encoder.
+bool write_opus_ambisonic(const std::filesystem::path& path, bool extra_stereo, double duration_s, double ambi_hz, double extra_l_hz, double extra_r_hz) {
+	const AVCodec* encoder = avcodec_find_encoder_by_name("libopus");
+	if (!encoder)
+		return false;
+
+	AVFormatContext* raw_fmt = nullptr;
+	std::string utf8 = to_utf8(path.wstring());
+	if (avformat_alloc_output_context2(&raw_fmt, nullptr, "ogg", utf8.c_str()) < 0 || !raw_fmt)
+		return false;
+	av::format_context_ptr fmt(raw_fmt);
+
+	AVStream* stream = avformat_new_stream(fmt.get(), nullptr);
+	if (!stream)
+		return false;
+
+	av::codec_context_ptr codec(avcodec_alloc_context3(encoder));
+	if (!codec)
+		return false;
+
+	const char* layout_str = extra_stereo ? "ambisonic 1+stereo" : "ambisonic 1";
+	if (av_channel_layout_from_string(&codec->ch_layout, layout_str) < 0)
+		return false;
+	codec->sample_rate = output_rate;
+	codec->sample_fmt = AV_SAMPLE_FMT_FLT;
+	codec->time_base = {1, output_rate};
+	codec->bit_rate = extra_stereo ? 384000 : 256000;
+
+	AVDictionary* opts = nullptr;
+	av_dict_set(&opts, "mapping_family", "2", 0);
+	int opened = avcodec_open2(codec.get(), encoder, &opts);
+	av_dict_free(&opts);
+	if (opened < 0)
+		return false;
+
+	if (avcodec_parameters_from_context(stream->codecpar, codec.get()) < 0)
+		return false;
+	stream->time_base = codec->time_base;
+
+	if (avio_open(&fmt->pb, utf8.c_str(), AVIO_FLAG_WRITE) < 0)
+		return false;
+	if (avformat_write_header(fmt.get(), nullptr) < 0)
+		return false;
+
+	av::frame_ptr frame(av_frame_alloc());
+	av::packet_ptr packet(av_packet_alloc());
+	int frame_size = codec->frame_size > 0 ? codec->frame_size : 960;
+	int channels = codec->ch_layout.nb_channels;
+	int64_t total_frames = int64_t(duration_s * output_rate);
+
+	auto drain_packets = [&]() {
+		for (;;) {
+			int r = avcodec_receive_packet(codec.get(), packet.get());
+			if (r == AVERROR(EAGAIN) || r == AVERROR_EOF)
+				return true;
+			if (r < 0)
+				return false;
+			av_packet_rescale_ts(packet.get(), codec->time_base, stream->time_base);
+			packet->stream_index = stream->index;
+			bool ok = av_interleaved_write_frame(fmt.get(), packet.get()) >= 0;
+			av_packet_unref(packet.get());
+			if (!ok)
+				return false;
+		}
+	};
+
+	for (int64_t pts = 0; pts < total_frames; pts += frame_size) {
+		av_frame_unref(frame.get());
+		frame->format = codec->sample_fmt;
+		frame->sample_rate = output_rate;
+		frame->nb_samples = int(std::min<int64_t>(frame_size, total_frames - pts));
+		if (av_channel_layout_copy(&frame->ch_layout, &codec->ch_layout) < 0)
+			return false;
+		if (av_frame_get_buffer(frame.get(), 0) < 0)
+			return false;
+		frame->pts = pts;
+
+		auto* data = reinterpret_cast<float*>(frame->data[0]);
+		for (int i = 0; i < frame->nb_samples; i++) {
+			double t = double(pts + i) / output_rate;
+			float ambi = ambi_hz > 0 ? float(0.25 * std::sin(2.0 * std::numbers::pi * ambi_hz * t)) : 0.0f;
+			// Front source in AmbiX ACN/SN3D: W = 1, X = 1 (channels 0 and 3)
+			data[i * channels + 0] = ambi;
+			data[i * channels + 1] = 0.0f;
+			data[i * channels + 2] = 0.0f;
+			data[i * channels + 3] = ambi;
+			if (extra_stereo) {
+				data[i * channels + 4] = extra_l_hz > 0 ? float(0.35 * std::sin(2.0 * std::numbers::pi * extra_l_hz * t)) : 0.0f;
+				data[i * channels + 5] = extra_r_hz > 0 ? float(0.35 * std::sin(2.0 * std::numbers::pi * extra_r_hz * t)) : 0.0f;
+			}
+		}
+		if (avcodec_send_frame(codec.get(), frame.get()) < 0 || !drain_packets())
+			return false;
+	}
+	if (avcodec_send_frame(codec.get(), nullptr) < 0 || !drain_packets())
+		return false;
+	if (av_write_trailer(fmt.get()) < 0)
+		return false;
+	avio_closep(&fmt->pb);
+	return true;
+}
+
+// Measures the magnitude of a single tone frequency in one channel of an interleaved stereo signal
+// (normalized Goertzel / DFT bin amplitude)
+double tone_amplitude(const std::vector<float>& samples, size_t start_frame, size_t frames, size_t channel, double hz) {
+	if (frames == 0 || (start_frame + frames) * 2 > samples.size())
+		return 0.0;
+	double re = 0.0, im = 0.0;
+	double w = 2.0 * std::numbers::pi * hz / double(output_rate);
+	for (size_t i = 0; i < frames; i++) {
+		double s = double(samples[(start_frame + i) * 2 + channel]);
+		re += s * std::cos(w * double(i));
+		im += s * std::sin(w * double(i));
+	}
+	return 2.0 * std::hypot(re, im) / double(frames);
+}
+
+// The FFmpeg plugin describes an AmbiX file's order, ordering, normalization, and extra stereo as
+// FFmpeg reports them
+void ambix_file_reports_order_ordering_and_normalization() {
+	test::temporary_folder folder;
+	std::vector<plugin_description> plugins = test::ffmpeg_plugin();
+	CHECK(plugins.size() == 1);
+	if (plugins.empty())
+		return;
+
+	for (bool extra_stereo : {false, true}) {
+		std::filesystem::path path = folder.path / (extra_stereo ? L"ambix_extra.opus" : L"ambix.opus");
+		CHECK(write_opus_ambisonic(path, extra_stereo, 0.3, 440.0, extra_stereo ? 1500.0 : 0.0, 0.0));
+
+		// Check what FFmpeg itself reports for the file
+		AVFormatContext* raw = nullptr;
+		CHECK(avformat_open_input(&raw, to_utf8(path.wstring()).c_str(), nullptr, nullptr) >= 0);
+		if (!raw)
+			continue;
+		av::format_context_ptr fmt(raw);
+		CHECK(avformat_find_stream_info(fmt.get(), nullptr) >= 0);
+		int idx = av_find_best_stream(fmt.get(), AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+		CHECK(idx >= 0);
+		if (idx < 0)
+			continue;
+		const AVChannelLayout& ff_layout = fmt->streams[idx]->codecpar->ch_layout;
+		int ff_order = av_channel_layout_ambisonic_order(&ff_layout);
+		CHECK(ff_layout.order == AV_CHANNEL_ORDER_AMBISONIC);
+		CHECK(ff_order == 1);
+		CHECK(ff_layout.nb_channels == (extra_stereo ? 6 : 4));
+
+		// Open through the FFmpeg plugin and verify plugin_media::ambisonic matches FFmpeg
+		plugin_process proc(test::executable_path(), plugins.front().path, timeouts);
+		CHECK(proc.start());
+		if (!proc.running())
+			continue;
+		open_payload payload = {};
+		std::string utf8_path = to_utf8(path.wstring());
+		std::vector<uint8_t> open_bytes(sizeof(payload) + utf8_path.size());
+		std::memcpy(open_bytes.data(), &payload, sizeof(payload));
+		std::memcpy(open_bytes.data() + sizeof(payload), utf8_path.data(), utf8_path.size());
+		CHECK(proc.send(plugin_command::open, open_bytes.data(), uint32_t(open_bytes.size())));
+		plugin_file_messages messages;
+		std::optional<plugin_process::reply> opened = wait_for_open(proc, nullptr, messages);
+		CHECK(opened.has_value() && opened->type == plugin_reply::opened);
+		CHECK(messages.has_media());
+		if (messages.has_media()) {
+			const ambisonic_format& amb = messages.media().ambisonic;
+			CHECK(amb.order == ff_order);
+			CHECK(amb.ordering == TEGU_AMBISONIC_ORDER_ACN);
+			CHECK(amb.normalization == TEGU_AMBISONIC_NORM_SN3D);
+			CHECK(amb.extra_stereo == extra_stereo);
+			CHECK(messages.media().channels == ff_layout.nb_channels);
+		}
+		proc.send(plugin_command::close);
+		proc.stop();
+	}
+}
+
+// An Opus file with channel mapping family 2 and its extra stereo pair plays the pair as plain
+// stereo beside the rendered ambisonics
+void opus_family2_extra_stereo_plays_as_plain_stereo_beside_ambisonics() {
+	test::temporary_folder folder;
+	std::filesystem::path path = folder.path / L"family2_extra.opus";
+	// Front 440 Hz tone in ambisonics (renders to both L and R) + 1500 Hz on extra stereo L ONLY
+	CHECK(write_opus_ambisonic(path, true, 0.8, 440.0, 1500.0, 0.0));
+
+	fixture f;
+	f.output->start_recording();
+	f.p->open(path.wstring(), 0, plugin_id);
+	CHECK(wait_until([&] { return f.p->has_media(); }, 6));
+	CHECK(wait_until([&] { return f.p->ended(); }, 4));
+	Sleep(100);
+	std::vector<float> recorded = f.output->stop_recording();
+
+	size_t start = first_sound(recorded) / 2;
+	size_t total_frames = recorded.size() / 2;
+	// Analyze steady-state middle window (skipping Opus pre-skip/onset and end fade)
+	size_t win_start = start + 4800;
+	size_t win_frames = 19200; // 0.4 s
+	CHECK(total_frames >= win_start + win_frames);
+	if (total_frames < win_start + win_frames)
+		return;
+
+	double l_440 = tone_amplitude(recorded, win_start, win_frames, 0, 440.0);
+	double r_440 = tone_amplitude(recorded, win_start, win_frames, 1, 440.0);
+	double l_1500 = tone_amplitude(recorded, win_start, win_frames, 0, 1500.0);
+	double r_1500 = tone_amplitude(recorded, win_start, win_frames, 1, 1500.0);
+
+	// Rendered front ambisonics plays on both ears symmetrically
+	CHECK(l_440 > 0.05 && r_440 > 0.05);
+	CHECK(std::fabs(l_440 - r_440) < std::max(l_440, r_440) * 0.25);
+
+	// Extra stereo L plays cleanly on L only, without HRTF crosstalk into R
+	CHECK(l_1500 > 0.15);
+	CHECK(r_1500 < l_1500 * 0.05);
+	if (r_1500 >= l_1500 * 0.05 || l_440 <= 0.05 || r_440 <= 0.05 || l_1500 <= 0.15)
+		std::fprintf(stderr, "  440 Hz: L=%g R=%g; 1500 Hz (extra L): L=%g R=%g\n", l_440, r_440, l_1500, r_1500);
+}
+
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -435,6 +656,8 @@ int wmain(int argc, wchar_t** argv) {
 		{"each_loop_joins_to_the_sample", each_loop_joins_to_the_sample},
 		{"a_seek_into_the_loop_goes_on_looping", a_seek_into_the_loop_goes_on_looping},
 		{"turning_repeat_off_ends_at_the_end_of_the_pass", turning_repeat_off_ends_at_the_end_of_the_pass},
+		{"ambix_file_reports_order_ordering_and_normalization", ambix_file_reports_order_ordering_and_normalization},
+		{"opus_family2_extra_stereo_plays_as_plain_stereo_beside_ambisonics", opus_family2_extra_stereo_plays_as_plain_stereo_beside_ambisonics},
 	};
 	int result = test::run_tests(tests);
 	CoUninitialize();

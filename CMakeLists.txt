@@ -33,7 +33,7 @@ elseif(tegu_stage MATCHES "^rc\\.([0-9]+)$")
 	set(tegu_stage_number ${CMAKE_MATCH_1})
 endif()
 
-project(tegumediaplayer VERSION ${tegu_version} LANGUAGES CXX RC)
+project(tegumediaplayer VERSION ${tegu_version} LANGUAGES C CXX RC)
 
 # What the player shows as its version. A dev build adds the commit it was configured at, which a
 # release doesn't need.
@@ -108,11 +108,103 @@ FetchContent_Declare(pugixml
 set(PUGIXML_INSTALL OFF)
 FetchContent_MakeAvailable(pugixml)
 
+# zlib, which libmysofa and the VGM plugin use, libmysofa, which reads AES69 SOFA HRTF sets, and
+# pffft, whose FFTs the headphone convolution uses
+FetchContent_Declare(zlib
+	URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz
+	URL_HASH SHA256=38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+	SYSTEM
+	EXCLUDE_FROM_ALL
+	OVERRIDE_FIND_PACKAGE)
+set(ZLIB_BUILD_EXAMPLES OFF)
+set(SKIP_INSTALL_ALL ON)
+FetchContent_MakeAvailable(zlib)
+add_library(ZLIB::ZLIB ALIAS zlibstatic)
+target_compile_options(zlibstatic PRIVATE /w)
+
+FetchContent_Declare(libmysofa
+	URL https://github.com/hoene/libmysofa/archive/refs/tags/v1.3.5.tar.gz
+	URL_HASH SHA256=f29508c335c83d8703f943ffc9ca783ac39aca84e851357f13a55af0f8143137
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+	SOURCE_SUBDIR non_existent)
+FetchContent_Declare(pffft
+	URL https://github.com/marton78/pffft/archive/1a5fdb55364f89fae5ffa1ba904ed30cae39af1a.tar.gz
+	URL_HASH SHA256=34571b340c404f3abc54729fb56fab09722a819941cc0984784c0751420696f4
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+	SOURCE_SUBDIR non_existent)
+FetchContent_MakeAvailable(libmysofa pffft)
+
+# The bundled HRTF set: the Neumann KU 100 measured by TH Köln on a 2702-point Lebedev grid, which
+# covers the whole sphere
+FetchContent_Declare(thk_ku100
+	URL "https://zenodo.org/records/3928297/files/HRIR_L2702.sofa?download=1"
+	URL_HASH SHA256=d33e675d20f5456426bf79560187122e4278fecb5aaa1b2608f1727acb91e974
+	DOWNLOAD_NAME HRIR_L2702.sofa
+	DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(thk_ku100)
+set(default_hrtf_file "${thk_ku100_SOURCE_DIR}/HRIR_L2702.sofa")
+
+# libmysofa compiled directly as a static library against our zlib (its own CMake file invokes nuget
+# on MSVC). The player reads, looks up and interpolates responses with it, and resamples and
+# normalizes them itself, so libmysofa's own open, resampling and loudness files stay out.
+set(CPACK_PACKAGE_VERSION_MAJOR 1)
+set(CPACK_PACKAGE_VERSION_MINOR 3)
+set(CPACK_PACKAGE_VERSION_PATCH 5)
+configure_file("${libmysofa_SOURCE_DIR}/src/config.h.in" "${generated_dir}/mysofa/config.h")
+file(CONFIGURE OUTPUT "${generated_dir}/mysofa/mysofa_export.h" CONTENT "#pragma once\n#define MYSOFA_EXPORT\n")
+add_library(tegu_mysofa STATIC
+	"${libmysofa_SOURCE_DIR}/src/hrtf/reader.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/superblock.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/dataobject.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/btree.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/fractalhead.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/gunzip.c"
+	"${libmysofa_SOURCE_DIR}/src/hdf/gcol.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/check.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/spherical.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/lookup.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/tools.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/kdtree.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/neighbors.c"
+	"${libmysofa_SOURCE_DIR}/src/hrtf/interpolate.c")
+set_target_properties(tegu_mysofa PROPERTIES C_STANDARD 99)
+target_compile_definitions(tegu_mysofa PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+target_compile_options(tegu_mysofa PRIVATE /w)
+target_include_directories(tegu_mysofa SYSTEM
+	PUBLIC "${libmysofa_SOURCE_DIR}/src/hrtf" "${generated_dir}/mysofa"
+	PRIVATE "${libmysofa_SOURCE_DIR}/src")
+target_link_libraries(tegu_mysofa PRIVATE ZLIB::ZLIB)
+
+# PFFFT single-precision SIMD FFT for uniformly partitioned HRTF convolution
+add_library(tegu_pffft STATIC
+	"${pffft_SOURCE_DIR}/src/pffft.c"
+	"${pffft_SOURCE_DIR}/src/pffft_common.c")
+set_target_properties(tegu_pffft PROPERTIES C_STANDARD 99)
+target_compile_definitions(tegu_pffft
+	PUBLIC PFFFT_STATIC_DEFINE
+	PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES PFFFT_SCALVEC_ENABLED=1)
+target_compile_options(tegu_pffft PRIVATE /w)
+target_include_directories(tegu_pffft SYSTEM
+	PUBLIC "${pffft_SOURCE_DIR}/include"
+	PRIVATE "${pffft_SOURCE_DIR}/src" "${pffft_SOURCE_DIR}/include/pffft")
+
+# The bundled HRTF set, in every program that links tegu_core
+file(CONFIGURE OUTPUT "${generated_dir}/default_hrtf.rc" CONTENT "#include \"${CMAKE_SOURCE_DIR}/res/resource.h\"
+
+IDR_DEFAULT_HRTF RCDATA \"${default_hrtf_file}\"
+")
+
 # The about window shows the libraries' license texts from where each library keeps its own
 file(CONFIGURE OUTPUT "${generated_dir}/licenses.rc" CONTENT "#include \"resource.h\"
 
 IDR_LICENSE_NLOHMANN_JSON RCDATA \"${nlohmann_json_SOURCE_DIR}/LICENSE.MIT\"
 IDR_LICENSE_PUGIXML RCDATA \"${pugixml_SOURCE_DIR}/LICENSE.md\"
+IDR_LICENSE_LIBMYSOFA RCDATA \"${libmysofa_SOURCE_DIR}/LICENSE\"
+IDR_LICENSE_PFFFT RCDATA \"${pffft_SOURCE_DIR}/LICENSE.txt\"
+IDR_LICENSE_ZLIB RCDATA \"${zlib_SOURCE_DIR}/LICENSE\"
+IDR_LICENSE_THK_KU100 RCDATA \"${CMAKE_SOURCE_DIR}/res/licenses/th-koeln-ku100.txt\"
+IDR_LICENSE_KDTREE RCDATA \"${CMAKE_SOURCE_DIR}/res/licenses/kdtree.txt\"
 ")
 
 # The file types tools/register_file_types.ps1 registers. The player opens the playlist types itself,
@@ -205,10 +297,15 @@ endfunction()
 
 # Everything but the window: playback, decoding, audio output and video rendering
 add_library(tegu_core STATIC
+	src/audio/ambisonics.cpp
 	src/audio/audio_devices.cpp
 	src/audio/capture_output.cpp
 	src/audio/channel_mix.cpp
+	src/audio/convolver.cpp
+	src/audio/crossfeed.cpp
 	src/audio/crossover.cpp
+	src/audio/hrtf.cpp
+	src/audio/hrtf_loader.cpp
 	src/audio/peak_limiter.cpp
 	src/audio/resampler.cpp
 	src/audio/speaker_layout.cpp
@@ -264,11 +361,13 @@ add_library(tegu_core STATIC
 	src/video/video_format.cpp
 	${shader_headers})
 tegu_target_defaults(tegu_core)
-target_include_directories(tegu_core PUBLIC src include "${strings_dir}" PRIVATE "${generated_dir}")
+target_include_directories(tegu_core PUBLIC src include "${strings_dir}" PRIVATE "${generated_dir}" res)
 
-# Each program that links the core gets the string table
-target_sources(tegu_core INTERFACE "${strings_dir}/ui_strings.rc")
-target_link_libraries(tegu_core PUBLIC d3d11 dxgi avrt ole32 shlwapi windowscodecs)
+# Each program that links the core gets the string table and the bundled default HRTF
+target_sources(tegu_core INTERFACE "${strings_dir}/ui_strings.rc" "${generated_dir}/default_hrtf.rc")
+target_link_libraries(tegu_core
+	PUBLIC d3d11 dxgi avrt ole32 shlwapi windowscodecs
+	PRIVATE tegu_mysofa tegu_pffft)
 
 # The player's windows, menus, settings and playlists, for the application and its tests
 add_library(tegu_app STATIC
@@ -328,7 +427,9 @@ add_library(tegu_app STATIC
 	src/update/release_fetch.cpp)
 tegu_target_defaults(tegu_app)
 target_include_directories(tegu_app PRIVATE "${generated_dir}" res)
-target_link_libraries(tegu_app PUBLIC tegu_core nlohmann_json::nlohmann_json pugixml::pugixml comctl32 dwmapi gdiplus shell32 shlwapi uxtheme winhttp)
+target_link_libraries(tegu_app
+	PUBLIC tegu_core nlohmann_json::nlohmann_json pugixml::pugixml comctl32 dwmapi gdiplus shell32 shlwapi uxtheme winhttp
+	PRIVATE tegu_mysofa ZLIB::ZLIB)
 
 # The resource compiler doesn't report the files a script pulls in, so a new icon wouldn't rebuild
 # the programs without this
@@ -373,7 +474,12 @@ if(TEGU_TESTS)
 	add_executable(tegu_bar_snapshot bench/bar_snapshot.cpp res/app.manifest)
 	tegu_target_defaults(tegu_bar_snapshot)
 	target_link_libraries(tegu_bar_snapshot PRIVATE tegu_app)
-	list(APPEND programs tegu_seek_bench tegu_export_bench tegu_resampler_bench tegu_bar_snapshot)
+
+	# Partitioned HRTF convolution CPU time for 7.1.4, 5.1, and 3rd-order Ambisonics
+	add_executable(tegu_hrtf_bench bench/hrtf_bench.cpp res/app.manifest)
+	tegu_target_defaults(tegu_hrtf_bench)
+	target_link_libraries(tegu_hrtf_bench PRIVATE tegu_core tegu_pffft)
+	list(APPEND programs tegu_seek_bench tegu_export_bench tegu_resampler_bench tegu_bar_snapshot tegu_hrtf_bench)
 endif()
 
 # What a distribution holds: the player, its plugins and the licenses of what they use. The plugin
@@ -387,6 +493,10 @@ install(TARGETS tegumediaplayer RUNTIME DESTINATION ${tegu_player_dir})
 install(FILES LICENSE DESTINATION ${tegu_player_dir}/licenses RENAME tegumediaplayer.txt)
 install(FILES "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT" DESTINATION ${tegu_player_dir}/licenses RENAME nlohmann-json.txt)
 install(FILES "${pugixml_SOURCE_DIR}/LICENSE.md" DESTINATION ${tegu_player_dir}/licenses RENAME pugixml.txt)
+install(FILES "${libmysofa_SOURCE_DIR}/LICENSE" DESTINATION ${tegu_player_dir}/licenses RENAME libmysofa.txt)
+install(FILES "${pffft_SOURCE_DIR}/LICENSE.txt" DESTINATION ${tegu_player_dir}/licenses RENAME pffft.txt)
+install(FILES "${zlib_SOURCE_DIR}/LICENSE" DESTINATION ${tegu_player_dir}/licenses RENAME zlib.txt)
+install(FILES res/licenses/th-koeln-ku100.txt res/licenses/kdtree.txt DESTINATION ${tegu_player_dir}/licenses)
 if(TEGU_SDK)
 	# The SDK's own files are a component of their own, so they can be packed without the player
 	install(DIRECTORY include/tegu DESTINATION include COMPONENT sdk)

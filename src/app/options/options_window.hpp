@@ -72,8 +72,9 @@ private:
 	void update_fonts();
 	void layout();
 
-	// Places the pages in their area, the page on show scrolled by m_scroll, and sets the scroll bar
-	void layout_pages();
+	// Places the page on show, or every page, in their area, the page on show scrolled by m_scroll,
+	// and sets the scroll bar
+	void layout_pages(bool all_pages, bool redraw_scrollbar = true);
 	void scroll_to(int position);
 
 	// Scrolls the page so a control of it that got the keyboard focus shows

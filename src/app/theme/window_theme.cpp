@@ -37,6 +37,23 @@ bool is_check_or_radio(HWND button) {
 	}
 }
 
+// Draws r offscreen with the target's font and copies it in one step, so custom-painted dark controls
+// never flash blank between filling their background and drawing their content. Without a buffer,
+// it draws straight to the target.
+template <class Paint>
+void paint_buffered(HDC target, const RECT& r, Paint paint) {
+	HDC buffer = nullptr;
+	HPAINTBUFFER paint_buffer = BeginBufferedPaint(target, &r, BPBF_COMPATIBLEBITMAP, nullptr, &buffer);
+	if (!paint_buffer) {
+		paint(target);
+		return;
+	}
+	HGDIOBJ old_font = SelectObject(buffer, GetCurrentObject(target, OBJ_FONT));
+	paint(buffer);
+	SelectObject(buffer, old_font);
+	EndBufferedPaint(paint_buffer, TRUE);
+}
+
 // Paints a control with the function in the dark mode, for WM_PAINT and for WM_PRINTCLIENT, which
 // printing the window sends. Returns false in the light mode and for other messages.
 template <class Paint>
@@ -60,29 +77,31 @@ bool paint_dark(HWND control, UINT msg, WPARAM wp, const palette& colors, Paint 
 void paint_tabs(HWND tab, HDC dc, const palette& colors) {
 	RECT client;
 	GetClientRect(tab, &client);
-	fill(dc, client, colors.face);
-	HGDIOBJ old_font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(tab, WM_GETFONT, 0, 0)));
-	SetBkMode(dc, TRANSPARENT);
-	int chosen = TabCtrl_GetCurSel(tab);
-	for (int i = 0; i < TabCtrl_GetItemCount(tab); i++) {
-		RECT r;
-		TabCtrl_GetItemRect(tab, i, &r);
-		if (i == chosen)
-			InflateRect(&r, 0, 2);
-		fill(dc, r, colors.border);
-		RECT inside = {r.left + 1, r.top + 1, r.right - 1, r.bottom - (i == chosen ? 0 : 1)};
-		fill(dc, inside, i == chosen ? colors.field : colors.face);
+	paint_buffered(dc, client, [&](HDC buf) {
+		fill(buf, client, colors.face);
+		HGDIOBJ old_font = SelectObject(buf, reinterpret_cast<HFONT>(SendMessageW(tab, WM_GETFONT, 0, 0)));
+		SetBkMode(buf, TRANSPARENT);
+		int chosen = TabCtrl_GetCurSel(tab);
+		for (int i = 0; i < TabCtrl_GetItemCount(tab); i++) {
+			RECT r;
+			TabCtrl_GetItemRect(tab, i, &r);
+			if (i == chosen)
+				InflateRect(&r, 0, 2);
+			fill(buf, r, colors.border);
+			RECT inside = {r.left + 1, r.top + 1, r.right - 1, r.bottom - (i == chosen ? 0 : 1)};
+			fill(buf, inside, i == chosen ? colors.field : colors.face);
 
-		wchar_t text[128] = {};
-		TCITEMW item = {};
-		item.mask = TCIF_TEXT;
-		item.pszText = text;
-		item.cchTextMax = int(std::size(text));
-		TabCtrl_GetItem(tab, i, &item);
-		SetTextColor(dc, colors.text);
-		DrawTextW(dc, text, -1, &inside, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	SelectObject(dc, old_font);
+			wchar_t text[128] = {};
+			TCITEMW item = {};
+			item.mask = TCIF_TEXT;
+			item.pszText = text;
+			item.cchTextMax = int(std::size(text));
+			TabCtrl_GetItem(tab, i, &item);
+			SetTextColor(buf, colors.text);
+			DrawTextW(buf, text, -1, &inside, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+		}
+		SelectObject(buf, old_font);
+	});
 }
 
 LRESULT CALLBACK tab_proc(HWND tab, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
@@ -96,26 +115,41 @@ LRESULT CALLBACK tab_proc(HWND tab, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id,
 	return DefSubclassProc(tab, msg, wp, lp);
 }
 
+// Checkboxes and radio buttons paint their whole rectangle in draw_check_or_radio, so erasing
+// their background first in the dark mode only flashes them blank before WM_PAINT
+LRESULT CALLBACK check_proc(HWND button, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
+	const palette& colors = reinterpret_cast<const window_theme*>(ref)->colors();
+	if (msg == WM_ERASEBKGND && colors.dark)
+		return 1;
+	if (msg == WM_NCDESTROY)
+		RemoveWindowSubclass(button, check_proc, id);
+	return DefSubclassProc(button, msg, wp, lp);
+}
+
 // Windows draws disabled static text embossed, whatever color the window asks for, so in the dark
 // mode disabled text is drawn here in gray
 LRESULT CALLBACK static_proc(HWND label, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref) {
 	const palette& colors = reinterpret_cast<const window_theme*>(ref)->colors();
 	if (!IsWindowEnabled(label)) {
+		if (msg == WM_ERASEBKGND && colors.dark)
+			return 1;
 		bool painted = paint_dark(label, msg, wp, colors, [&](HDC dc) {
 			RECT client;
 			GetClientRect(label, &client);
-			fill(dc, client, colors.face);
-			LONG style = GetWindowLongW(label, GWL_STYLE);
-			UINT format = (style & SS_CENTERIMAGE) ? DT_VCENTER | DT_SINGLELINE : DT_WORDBREAK;
-			format |= (style & SS_TYPEMASK) == SS_CENTER ? DT_CENTER : (style & SS_TYPEMASK) == SS_RIGHT ? DT_RIGHT : DT_LEFT;
-			format |= (style & SS_NOPREFIX) ? DT_NOPREFIX : 0;
-			wchar_t text[256] = {};
-			GetWindowTextW(label, text, int(std::size(text)));
-			HGDIOBJ old_font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(label, WM_GETFONT, 0, 0)));
-			SetBkMode(dc, TRANSPARENT);
-			SetTextColor(dc, colors.gray_text);
-			DrawTextW(dc, text, -1, &client, format);
-			SelectObject(dc, old_font);
+			paint_buffered(dc, client, [&](HDC buf) {
+				fill(buf, client, colors.face);
+				LONG style = GetWindowLongW(label, GWL_STYLE);
+				UINT format = (style & SS_CENTERIMAGE) ? DT_VCENTER | DT_SINGLELINE : DT_WORDBREAK;
+				format |= (style & SS_TYPEMASK) == SS_CENTER ? DT_CENTER : (style & SS_TYPEMASK) == SS_RIGHT ? DT_RIGHT : DT_LEFT;
+				format |= (style & SS_NOPREFIX) ? DT_NOPREFIX : 0;
+				wchar_t text[256] = {};
+				GetWindowTextW(label, text, int(std::size(text)));
+				HGDIOBJ old_font = SelectObject(buf, reinterpret_cast<HFONT>(SendMessageW(label, WM_GETFONT, 0, 0)));
+				SetBkMode(buf, TRANSPARENT);
+				SetTextColor(buf, colors.gray_text);
+				DrawTextW(buf, text, -1, &client, format);
+				SelectObject(buf, old_font);
+			});
 		});
 		if (painted)
 			return 0;
@@ -162,30 +196,32 @@ LRESULT draw_check_or_radio(const NMCUSTOMDRAW& draw, const palette& colors) {
 	int part = radio ? BP_RADIOBUTTON : BP_CHECKBOX;
 	int state = (radio ? RBS_UNCHECKEDNORMAL : CBS_UNCHECKEDNORMAL) + (checked ? 4 : 0) + look;
 
-	fill(draw.hdc, draw.rc, colors.face);
-	SIZE glyph = {};
-	GetThemePartSize(theme, draw.hdc, part, state, nullptr, TS_DRAW, &glyph);
-	int top = (draw.rc.top + draw.rc.bottom - glyph.cy) / 2;
-	RECT box = {draw.rc.left, top, draw.rc.left + glyph.cx, top + glyph.cy};
-	DrawThemeBackground(theme, draw.hdc, part, state, &box, nullptr);
-	CloseThemeData(theme);
+	paint_buffered(draw.hdc, draw.rc, [&](HDC buf) {
+		fill(buf, draw.rc, colors.face);
+		SIZE glyph = {};
+		GetThemePartSize(theme, buf, part, state, nullptr, TS_DRAW, &glyph);
+		int top = (draw.rc.top + draw.rc.bottom - glyph.cy) / 2;
+		RECT box = {draw.rc.left, top, draw.rc.left + glyph.cx, top + glyph.cy};
+		DrawThemeBackground(theme, buf, part, state, &box, nullptr);
 
-	wchar_t text[256] = {};
-	GetWindowTextW(button, text, int(std::size(text)));
-	RECT label = {box.right + glyph.cx / 3, draw.rc.top, draw.rc.right, draw.rc.bottom};
-	SetBkMode(draw.hdc, TRANSPARENT);
-	SetTextColor(draw.hdc, enabled ? colors.text : colors.gray_text);
-	UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | ((draw.uItemState & CDIS_SHOWKEYBOARDCUES) ? 0 : DT_HIDEPREFIX);
-	DrawTextW(draw.hdc, text, -1, &label, format);
-	if (draw.uItemState & CDIS_FOCUS) {
-		RECT measured = label;
-		DrawTextW(draw.hdc, text, -1, &measured, format | DT_CALCRECT);
-		int height = measured.bottom - measured.top;
-		measured.top = label.top + (label.bottom - label.top - height) / 2;
-		measured.bottom = measured.top + height;
-		InflateRect(&measured, 1, 1);
-		DrawFocusRect(draw.hdc, &measured);
-	}
+		wchar_t text[256] = {};
+		GetWindowTextW(button, text, int(std::size(text)));
+		RECT label = {box.right + glyph.cx / 3, draw.rc.top, draw.rc.right, draw.rc.bottom};
+		SetBkMode(buf, TRANSPARENT);
+		SetTextColor(buf, enabled ? colors.text : colors.gray_text);
+		UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | ((draw.uItemState & CDIS_SHOWKEYBOARDCUES) ? 0 : DT_HIDEPREFIX);
+		DrawTextW(buf, text, -1, &label, format);
+		if (draw.uItemState & CDIS_FOCUS) {
+			RECT measured = label;
+			DrawTextW(buf, text, -1, &measured, format | DT_CALCRECT);
+			int height = measured.bottom - measured.top;
+			measured.top = label.top + (label.bottom - label.top - height) / 2;
+			measured.bottom = measured.top + height;
+			InflateRect(&measured, 1, 1);
+			DrawFocusRect(buf, &measured);
+		}
+	});
+	CloseThemeData(theme);
 	return CDRF_SKIPDEFAULT;
 }
 
@@ -207,27 +243,34 @@ LRESULT draw_list_group(NMLVCUSTOMDRAW& draw, const palette& colors) {
 
 	HDC dc = draw.nmcd.hdc;
 	RECT r = draw.rcText;
-	fill(dc, r, colors.field);
-	HGDIOBJ old_font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
-	SetBkMode(dc, TRANSPARENT);
-	SetTextColor(dc, colors.text);
-	RECT measured = r;
-	DrawTextW(dc, text, -1, &measured, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
-	RECT label = {r.left + 4, r.top, r.right, r.bottom};
-	DrawTextW(dc, text, -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	paint_buffered(dc, r, [&](HDC buf) {
+		fill(buf, r, colors.field);
+		HGDIOBJ old_font = SelectObject(buf, reinterpret_cast<HFONT>(SendMessageW(list, WM_GETFONT, 0, 0)));
+		SetBkMode(buf, TRANSPARENT);
+		SetTextColor(buf, colors.text);
+		RECT measured = r;
+		DrawTextW(buf, text, -1, &measured, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+		RECT label = {r.left + 4, r.top, r.right, r.bottom};
+		DrawTextW(buf, text, -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
-	// A line after the heading, as the light style draws
-	int line_left = label.left + (measured.right - measured.left) + 8;
-	int middle = (r.top + r.bottom) / 2;
-	if (line_left < r.right)
-		fill(dc, {line_left, middle, r.right - 4, middle + 1}, colors.border);
-	SelectObject(dc, old_font);
+		// A line after the heading, as the light style draws
+		int line_left = label.left + (measured.right - measured.left) + 8;
+		int middle = (r.top + r.bottom) / 2;
+		if (line_left < r.right)
+			fill(buf, {line_left, middle, r.right - 4, middle + 1}, colors.border);
+		SelectObject(buf, old_font);
+	});
 	return CDRF_SKIPDEFAULT;
 }
 
 }
 
+window_theme::window_theme() {
+	BufferedPaintInit();
+}
+
 window_theme::~window_theme() {
+	BufferedPaintUnInit();
 	if (m_face_brush)
 		DeleteObject(m_face_brush);
 	if (m_field_brush)
@@ -252,6 +295,8 @@ void window_theme::apply(HWND window, bool dark) {
 		auto ref = reinterpret_cast<DWORD_PTR>(this);
 		if (name == WC_BUTTONW || name == WC_LISTBOXW || name == UPDOWN_CLASSW) {
 			SetWindowTheme(control, explorer, nullptr);
+			if (name == WC_BUTTONW && is_check_or_radio(control))
+				SetWindowSubclass(control, check_proc, subclass_id, ref);
 		} else if (name == WC_EDITW || name == WC_COMBOBOXW) {
 			SetWindowTheme(control, fields, nullptr);
 		} else if (name == WC_LISTVIEWW) {

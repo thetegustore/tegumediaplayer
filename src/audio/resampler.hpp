@@ -102,9 +102,11 @@ private:
 	std::vector<float> m_weights;
 
 	// The taps' weights for bank_phases + 1 evenly spaced positions between two input frames, at one
-	// cutoff. Weights in between interpolate linearly between two phases. The bank follows a new
-	// cutoff once it has held for a while, and until then the weights come from the table.
+	// cutoff, plus the phase-to-phase differences (m_bank_delta[p] = m_bank[p + 1] - m_bank[p]).
+	// Weights in between interpolate linearly between two phases. The bank follows a new cutoff once
+	// it has held for a while, and until then the weights come from the table.
 	std::vector<float> m_bank;
+	std::vector<float> m_bank_delta;
 	double m_bank_cutoff = 0;
 	double m_pending_cutoff = 0;
 	int m_pending_outputs = 0;

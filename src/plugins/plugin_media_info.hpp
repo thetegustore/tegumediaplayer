@@ -24,7 +24,8 @@ struct plugin_media {
 
 	int sample_rate = 0;
 	int channels = 0;
-	speaker_layout speakers; // of each channel, or empty for more than 2 channels the plugin named no speakers for
+	speaker_layout speakers; // of each channel, or empty for ambisonics or more than 2 channels the plugin named no speakers for
+	ambisonic_format ambisonic;
 	int audio_track_count = 0;
 
 	int width = 0;

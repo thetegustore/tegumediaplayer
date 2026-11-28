@@ -2,7 +2,7 @@
 # showing any window.
 
 enable_testing()
-foreach(subject IN ITEMS about_window app_state app_state_file audio_frame_merger audio_tap channel_mix chroma_siting clock control_bar crossover dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list h273 info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_protocol plugin_settings png_file resampler resource_text settings_file shared_texture speaker_layout text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
+foreach(subject IN ITEMS about_window ambisonics app_state app_state_file audio_frame_merger audio_tap channel_mix chroma_siting clock control_bar crossover dark_menu_bar dark_mode display_color export_window file_handlers file_uri folder_cover folder_files group_list h273 info_tabs json_file key_bindings m3u main_menu matrix3 media_info_window message number_text open_with_prompt option_rows options_window peak_limiter picture_bytes playlist playlist_file playlist_panel plugin_media_info plugin_protocol plugin_settings png_file resampler resource_text settings_file shared_texture speaker_layout text_compare time_text ui_string update_release volume_steps window_theme windows_check xspf)
 	add_executable(${subject}_test tests/${subject}_test.cpp res/app.manifest)
 	tegu_target_defaults(${subject}_test)
 	target_include_directories(${subject}_test PRIVATE tests)
@@ -10,6 +10,37 @@ foreach(subject IN ITEMS about_window app_state app_state_file audio_frame_merge
 	add_test(NAME ${subject} COMMAND ${subject}_test)
 	list(APPEND programs ${subject}_test)
 endforeach()
+
+# libbs2b is fetched and linked ONLY into the crossfeed test to verify our crossfeed filter
+FetchContent_Declare(libbs2b
+	URL https://downloads.sourceforge.net/project/bs2b/libbs2b/3.1.0/libbs2b-3.1.0.tar.gz
+	URL_HASH SHA256=6aaafd81aae3898ee40148dd1349aab348db9bfae9767d0e66e0b07ddd4b2528
+	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+	SOURCE_SUBDIR non_existent)
+FetchContent_MakeAvailable(libbs2b)
+add_library(tegu_bs2b STATIC "${libbs2b_SOURCE_DIR}/src/bs2b.c")
+target_compile_definitions(tegu_bs2b PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(tegu_bs2b PRIVATE /w)
+target_include_directories(tegu_bs2b SYSTEM PUBLIC "${libbs2b_SOURCE_DIR}/src")
+add_executable(crossfeed_test tests/crossfeed_test.cpp res/app.manifest)
+tegu_target_defaults(crossfeed_test)
+target_include_directories(crossfeed_test PRIVATE tests)
+target_link_libraries(crossfeed_test PRIVATE tegu_core tegu_bs2b)
+add_test(NAME crossfeed COMMAND crossfeed_test)
+list(APPEND programs crossfeed_test)
+
+add_executable(hrtf_test tests/hrtf_test.cpp res/app.manifest)
+tegu_target_defaults(hrtf_test)
+target_include_directories(hrtf_test PRIVATE tests)
+target_link_libraries(hrtf_test PRIVATE tegu_core)
+add_test(NAME hrtf COMMAND hrtf_test "${default_hrtf_file}")
+list(APPEND programs hrtf_test)
+add_executable(hrtf_loader_test tests/hrtf_loader_test.cpp res/app.manifest)
+tegu_target_defaults(hrtf_loader_test)
+target_include_directories(hrtf_loader_test PRIVATE tests)
+target_link_libraries(hrtf_loader_test PRIVATE tegu_core)
+add_test(NAME hrtf_loader COMMAND hrtf_loader_test)
+list(APPEND programs hrtf_loader_test)
 # These read the icon or the license texts from the program's resources
 foreach(target IN ITEMS about_window_test media_info_window_test resource_text_test)
 	target_sources(${target} PRIVATE res/app.rc "${generated_dir}/licenses.rc")

@@ -2,6 +2,7 @@
 
 #include "audio/audio_conversion.hpp"
 #include "audio/audio_output.hpp"
+#include "audio/hrtf_loader.hpp"
 #include "export/export_format.hpp"
 #include "export/pcm_source.hpp"
 #include "player/media_source.hpp"
@@ -259,6 +260,9 @@ private:
 
 	mutable std::mutex m_session_mutex;
 	std::shared_ptr<session> m_session;
+
+	// The HRTF set the audio thread renders headphones with, which outlives the output's thread
+	hrtf_loader m_hrtf;
 
 	std::unique_ptr<audio_output> m_audio;
 	std::atomic<float> m_volume = 1.0f;

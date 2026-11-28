@@ -117,8 +117,19 @@ std::unique_ptr<media_file> media_file::open(const tegu::host& host, const char*
 		const AVChannelLayout& layout = f->m_audio_layout;
 		media.sample_rate = f->m_audio_rate;
 		media.channels = layout.nb_channels;
-		f->m_speakers = speakers_of(layout);
-		media.speakers = f->m_speakers.data();
+		if (int order = av_channel_layout_ambisonic_order(&layout); order >= 1) {
+			media.ambisonic.order = uint32_t(order);
+			media.ambisonic.ordering = TEGU_AMBISONIC_ORDER_ACN;
+			media.ambisonic.normalization = TEGU_AMBISONIC_NORM_SN3D;
+			int ambi_channels = (order + 1) * (order + 1);
+			if (layout.nb_channels == ambi_channels + 2 &&
+				av_channel_layout_channel_from_index(&layout, unsigned(ambi_channels)) == AV_CHAN_FRONT_LEFT &&
+				av_channel_layout_channel_from_index(&layout, unsigned(ambi_channels + 1)) == AV_CHAN_FRONT_RIGHT)
+				media.ambisonic.extra_stereo = 1;
+		} else {
+			f->m_speakers = speakers_of(layout);
+			media.speakers = f->m_speakers.data();
+		}
 		media.audio_track_count = int(f->m_audio_tracks.size());
 		media.audio_track = int(std::find(f->m_audio_tracks.begin(), f->m_audio_tracks.end(), audio_index) - f->m_audio_tracks.begin());
 	}

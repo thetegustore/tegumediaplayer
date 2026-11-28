@@ -59,6 +59,7 @@ constexpr uint32_t block_frames = 1024;
 namespace sp = tegu::layouts;
 constexpr tegu_speaker own_51_order[] = {sp::BR, sp::FC, sp::LFE, sp::FL, sp::BL, sp::FR};
 constexpr tegu_speaker with_unknown[] = {sp::FL, sp::FR, TEGU_SPEAKER_UNKNOWN};
+constexpr tegu_speaker binaural_pair[] = {sp::BIL, sp::BIR};
 constexpr double length = 2.0;
 constexpr uint32_t width = 64;
 constexpr uint32_t height = 36;
@@ -344,6 +345,9 @@ void* open(const tegu::host* host, const char* path, tegu_media* media) {
 	} else if (mode == "unnamed_6ch") {
 		media->channels = 6;
 		media->speakers = nullptr;
+	} else if (mode == "binaural") {
+		media->channels = 2;
+		media->speakers = binaural_pair;
 	}
 	media->audio_track_count = 2;
 	if (mode == "songs") {
@@ -426,6 +430,8 @@ int read_audio(void* handle, tegu_audio_block* block) {
 				sample = float(0.25 * std::sin(2 * 3.14159265358979 * (200 + 100 * c) * t));
 			else if (file->mode == "unknown_speaker")
 				sample = c == 2 ? value : 0.0f;
+			else if (file->mode == "binaural" || file->mode == "left_only")
+				sample = c == 0 ? value : 0.0f;
 			file->samples[size_t(i) * channels + size_t(c)] = sample;
 		}
 	}

@@ -1,10 +1,13 @@
 // Options for how audio is played
 
+#include "app/file_dialog.hpp"
 #include "app/options/option_rows.hpp"
 #include "app/options/options_pages.hpp"
 #include "app/window_text.hpp"
 #include "audio/audio_devices.hpp"
+#include "audio/crossfeed.hpp"
 #include "audio/crossover.hpp"
+#include "audio/hrtf.hpp"
 #include "ui_strings.hpp"
 #include "util/number_format.hpp"
 #include "util/utf8.hpp"
@@ -30,6 +33,13 @@ constexpr choice_item<upmix_mode> upmixes[] = {
 	{upmix_mode::off, str::audio_page::upmix_off},
 	{upmix_mode::copy, str::audio_page::upmix_copy},
 	{upmix_mode::matrix, str::audio_page::upmix_matrix},
+};
+
+constexpr choice_item<crossfeed_level> crossfeeds[] = {
+	{crossfeed_level::off, str::audio_page::crossfeed_off},
+	{crossfeed_level::standard, str::audio_page::crossfeed_default},
+	{crossfeed_level::cmoy, str::audio_page::crossfeed_cmoy},
+	{crossfeed_level::jmeier, str::audio_page::crossfeed_jmeier},
 };
 
 // The steps of a downmix level, from 0 dB down, then off
@@ -86,6 +96,7 @@ public:
 
 	void create(HWND window) override {
 		namespace s = str::audio_page;
+		m_window = window;
 
 		// The default device comes first, named after the device Windows plays to now, and its ID is
 		// empty
@@ -127,6 +138,10 @@ public:
 		m_crossover = m_rows.add_choice(ui_string(s::crossover_label).data(), crossover_names(), ui_string(s::crossover_help).data());
 		m_balance = m_rows.add_number(ui_string(s::balance_label).data(), balance_range, ui_string(s::percent_unit).data(), ui_string(s::balance_help).data());
 		m_mono = m_rows.add_check(ui_string(s::mono).data(), ui_string(s::mono_help).data());
+		m_rows.add_heading(ui_string(s::headphones_heading).data());
+		m_virtualization = m_rows.add_check(ui_string(s::virtualization).data(), ui_string(s::virtualization_help).data());
+		m_hrtf_path = m_rows.add_path(ui_string(s::hrtf_file_label).data(), m_hrtf_browse, ui_string(s::hrtf_file_help).data());
+		m_crossfeed = m_rows.add_choice(ui_string(s::crossfeed_label).data(), choice_names(crossfeeds), ui_string(s::crossfeed_help).data());
 		m_rows.add_heading(ui_string(s::speed_heading).data());
 		m_resampler = m_rows.add_choice(ui_string(s::resampler_label).data(), choice_names(resamplers), ui_string(s::resampler_help).data());
 		m_filter_length = m_rows.add_number(ui_string(s::filter_length_label).data(), filter_length_range, ui_string(s::zero_crossings_unit).data());
@@ -140,6 +155,19 @@ public:
 	bool command(HWND control, UINT code) override {
 		if (control == m_device && code == CBN_SELCHANGE) {
 			update_default_layout_label();
+			return true;
+		}
+		if (control == m_hrtf_browse && code == BN_CLICKED) {
+			std::optional<std::wstring> path = pick_file(m_window, std::wstring(ui_string(str::audio_page::hrtf_filter)), L"*.sofa");
+			if (path) {
+				std::string error;
+				if (hrtf_set::validate_file(*path, error)) {
+					SetWindowTextW(m_hrtf_path, path->c_str());
+				} else {
+					std::wstring msg = from_utf8(error);
+					MessageBoxW(m_window, msg.c_str(), ui_string(str::audio_page::hrtf_error_title).data(), MB_OK | MB_ICONERROR);
+				}
+			}
 			return true;
 		}
 		return false;
@@ -173,6 +201,10 @@ public:
 		set_number(m_balance, values.conversion.balance);
 		set_checked(m_mono, values.conversion.mono);
 
+		set_checked(m_virtualization, values.conversion.headphone_virtualization);
+		SetWindowTextW(m_hrtf_path, values.conversion.hrtf_path.c_str());
+		select_value(m_crossfeed, crossfeeds, values.conversion.crossfeed);
+
 		select_value(m_resampler, resamplers, values.conversion.resampler);
 		set_number(m_filter_length, values.conversion.zero_crossings);
 
@@ -201,6 +233,10 @@ public:
 		values.conversion.subwoofer_crossover = selected_crossover(m_crossover);
 		values.conversion.balance = number(m_balance);
 		values.conversion.mono = checked(m_mono);
+
+		values.conversion.headphone_virtualization = checked(m_virtualization);
+		values.conversion.hrtf_path = window_text(m_hrtf_path);
+		values.conversion.crossfeed = selected_value(m_crossfeed, crossfeeds);
 
 		values.conversion.resampler = selected_value(m_resampler, resamplers);
 		values.conversion.zero_crossings = number(m_filter_length);
@@ -236,6 +272,7 @@ private:
 			select(m_speaker_layout, current);
 	}
 
+	HWND m_window = nullptr;
 	option_rows m_rows;
 	std::vector<std::wstring> m_device_ids;    // in the order of the device list
 	std::vector<std::string> m_device_layouts; // reported layout of each entry in the device list
@@ -255,6 +292,10 @@ private:
 	HWND m_crossover = nullptr;
 	HWND m_balance = nullptr;
 	HWND m_mono = nullptr;
+	HWND m_virtualization = nullptr;
+	HWND m_hrtf_path = nullptr;
+	HWND m_hrtf_browse = nullptr;
+	HWND m_crossfeed = nullptr;
 	HWND m_resampler = nullptr;
 	HWND m_filter_length = nullptr;
 	HWND m_languages = nullptr;

@@ -1,16 +1,5 @@
 # VGM: libvgm, which plays the logs of video game sound chips, built from the source of its latest
-# commit, which has no release. Its player needs zlib for compressed files.
-
-FetchContent_Declare(zlib
-	URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz
-	URL_HASH SHA256=38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32
-	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-	SYSTEM
-	EXCLUDE_FROM_ALL
-	OVERRIDE_FIND_PACKAGE)
-set(ZLIB_BUILD_EXAMPLES OFF)
-set(SKIP_INSTALL_ALL ON)
-FetchContent_MakeAvailable(zlib)
+# commit, which has no release. Its player uses the top-level zlib for compressed files.
 
 # The libraries are added one by one below, because the project's top-level CMake file exports them
 # in a way that fails with a zlib built from source. That file isn't a CMake project of the folder
@@ -36,7 +25,6 @@ set(UTIL_THREADING OFF CACHE BOOL "" FORCE)
 set(UTIL_CHARSET_CONV ON CACHE BOOL "" FORCE)
 set(UTIL_CHARCNV_WINAPI ON CACHE BOOL "" FORCE)
 set(UTIL_CHARCNV_ICONV OFF CACHE BOOL "" FORCE)
-add_library(ZLIB::ZLIB ALIAS zlibstatic)
 add_compile_definitions(VGM_LITTLE_ENDIAN HAVE_STDINT_H _CRT_SECURE_NO_WARNINGS)
 foreach(folder utils emu player)
 	add_subdirectory("${libvgm_SOURCE_DIR}/${folder}" "${libvgm_BINARY_DIR}/${folder}" EXCLUDE_FROM_ALL)
@@ -56,5 +44,3 @@ target_link_libraries(tegu_vgm PUBLIC vgm-player vgm-emu vgm-utils tegu_plugin_u
 tegu_bundled_plugin(vgm SOURCES vgm_plugin.cpp LIBRARIES tegu_vgm)
 tegu_plugin_part_test(vgm_stream tegu_vgm)
 tegu_plugin_test(vgm)
-
-install(FILES "${zlib_SOURCE_DIR}/LICENSE" DESTINATION ${tegu_player_dir}/licenses RENAME zlib.txt)

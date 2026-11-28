@@ -9,6 +9,7 @@
 #include "version.hpp"
 
 #include <string>
+#include <vector>
 
 using namespace tegu;
 
@@ -53,6 +54,20 @@ void lists_each_library() {
 	fixture f;
 	HWND list = GetDlgItem(f.window.hwnd(), about_window::library_list_id);
 	CHECK(SendMessageW(list, LB_GETCOUNT, 0, 0) == LRESULT(third_party_libraries().size()));
+}
+
+// Each library shows its name, and its version when it has one, over its license, whose text the
+// program holds
+void each_library_shows_its_license_text() {
+	fixture f;
+	std::vector<third_party_library> libraries = third_party_libraries();
+	for (size_t i = 0; i < libraries.size(); i++) {
+		f.choose(int(i));
+		std::wstring text = f.text(about_window::license_text_id);
+		std::wstring heading = libraries[i].name + (libraries[i].version.empty() ? L"" : L" " + libraries[i].version) + L"\r\n";
+		CHECK(text.starts_with(heading));
+		CHECK(text.size() > heading.size() + libraries[i].license.size() + 100);
+	}
 }
 
 void opens_on_the_first_license() {
@@ -118,6 +133,7 @@ int main() {
 	const test::test_case tests[] = {
 		{"shows_the_version", shows_the_version},
 		{"lists_each_library", lists_each_library},
+		{"each_library_shows_its_license_text", each_library_shows_its_license_text},
 		{"opens_on_the_first_license", opens_on_the_first_license},
 		{"choosing_a_library_shows_its_license_with_windows_line_ends", choosing_a_library_shows_its_license_with_windows_line_ends},
 		{"close_escape_and_close_box_each_close_it", close_escape_and_close_box_each_close_it},

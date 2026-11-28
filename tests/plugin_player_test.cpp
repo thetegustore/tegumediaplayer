@@ -359,10 +359,30 @@ void speaker_settings_apply_while_playing() {
 	std::vector<float> mono_clipped = capture(conv);
 	CHECK(channel_rms(mono_clipped, 6, 0) < unclipped_fl * 0.8);
 
-	// Subwoofer crossover: moves low-frequency energy into LFE live
+	// Subwoofer crossover at 200 Hz: the 440 Hz tone on both fronts keeps the LR4 high-pass gain
+	// k / (1 + k) there, with k = (440 / 200)^4, and the LFE gets the low-pass gain 1 / (1 + k) of their
+	// sum. Each level is the median over 50 ms blocks, so neither the blocks played before the change
+	// nor the click where the tone jumps in phase at its loop point move it.
+	conv.mono = false;
+	conv.prevent_clipping = false;
 	conv.subwoofer_crossover = 200;
-	heard = capture(conv);
-	CHECK(channel_rms(heard, 6, 3) > 0.01);
+	f.p->set_conversion(conv);
+	f.audio->start_recording();
+	Sleep(500);
+	heard = f.audio->stop_recording();
+	auto median_rms = [&](size_t channel) {
+		constexpr size_t block_frames = 2400;
+		std::vector<double> levels;
+		for (size_t at = 0; at + block_frames * 6 <= heard.size(); at += block_frames * 6)
+			levels.push_back(channel_rms(std::vector<float>(heard.begin() + ptrdiff_t(at), heard.begin() + ptrdiff_t(at + block_frames * 6)), 6, channel));
+		CHECK(levels.size() >= 5);
+		std::ranges::sort(levels);
+		return levels.empty() ? 0.0 : levels[levels.size() / 2];
+	};
+	double k = std::pow(440.0 / 200.0, 4);
+	double tone_rms = 0.25 / std::sqrt(2.0);
+	CHECK(std::fabs(median_rms(0) / (tone_rms * k / (1 + k)) - 1) < 0.01);
+	CHECK(std::fabs(median_rms(3) / (2 * tone_rms / (1 + k)) - 1) < 0.01);
 
 	// Speaker layout override to stereo: channels 2..5 go silent live
 	conv.subwoofer_crossover = 0;
@@ -370,6 +390,111 @@ void speaker_settings_apply_while_playing() {
 	heard = capture(conv);
 	CHECK(channel_rms(heard, 6, 0) > 0.05 && channel_rms(heard, 6, 1) > 0.05);
 	CHECK(channel_rms(heard, 6, 2) < 1e-5 && channel_rms(heard, 6, 3) < 1e-5 && channel_rms(heard, 6, 4) < 1e-5 && channel_rms(heard, 6, 5) < 1e-5);
+}
+
+// Binaural layouts (BIL BIR) skip both headphone virtualization and crossfeed. Normal stereo skips
+// virtualization and receives crossfeed.
+void binaural_layout_skips_virtualization_and_crossfeed() {
+	// Binaural with left-only 440 Hz tone: right ear must stay silent even with virtualization and
+	// crossfeed enabled
+	{
+		fixture f({48000, 2, 3});
+		f.p->set_repeat(true);
+		f.open(L"binaural.tegutest", "binaural");
+		CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }, 4));
+
+		auto capture = [&](const audio_conversion& conv) {
+			f.p->set_conversion(conv);
+			Sleep(120);
+			f.audio->start_recording();
+			Sleep(200);
+			return f.audio->stop_recording();
+		};
+
+		audio_conversion virt_on;
+		virt_on.headphone_virtualization = true;
+		std::vector<float> with_virt = capture(virt_on);
+		CHECK(channel_rms(with_virt, 2, 0) > 0.05);
+		CHECK(channel_rms(with_virt, 2, 1) < 1e-5);
+
+		audio_conversion cf_on;
+		cf_on.crossfeed = crossfeed_level::jmeier;
+		std::vector<float> with_cf = capture(cf_on);
+		CHECK(channel_rms(with_cf, 2, 0) > 0.05);
+		CHECK(channel_rms(with_cf, 2, 1) < 1e-5);
+	}
+
+	// Regular stereo (FL FR) with a left-only 440 Hz tone isn't virtualized, which is for surround, so
+	// the right ear stays silent. Crossfeed gives it energy, with virtualization on or off.
+	{
+		fixture f({48000, 2, 3});
+		f.p->set_repeat(true);
+		f.open(L"left_only.tegutest", "left_only");
+		CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }, 4));
+
+		auto capture = [&](const audio_conversion& conv) {
+			f.p->set_conversion(conv);
+			Sleep(120);
+			f.audio->start_recording();
+			Sleep(200);
+			return f.audio->stop_recording();
+		};
+
+		audio_conversion virt_on;
+		virt_on.headphone_virtualization = true;
+		std::vector<float> with_virt = capture(virt_on);
+		CHECK(channel_rms(with_virt, 2, 0) > 0.02);
+		CHECK(channel_rms(with_virt, 2, 1) < 1e-5);
+
+		audio_conversion cf_on;
+		cf_on.crossfeed = crossfeed_level::jmeier;
+		std::vector<float> with_cf = capture(cf_on);
+		CHECK(channel_rms(with_cf, 2, 0) > 0.02);
+		CHECK(channel_rms(with_cf, 2, 1) > 0.01);
+
+		audio_conversion both = cf_on;
+		both.headphone_virtualization = true;
+		std::vector<float> with_both = capture(both);
+		CHECK(channel_rms(with_both, 2, 1) > 0.01);
+	}
+}
+
+// 5.1 plays through the HRTF set, which loads before the file plays, so nothing waits for it. Its
+// ears differ from the plain mix down to stereo.
+void surround_is_virtualized_without_a_gap() {
+	fixture f({48000, 2, 3});
+	audio_conversion virt_on;
+	virt_on.headphone_virtualization = true;
+	f.p->set_conversion(virt_on);
+	f.p->set_repeat(true);
+
+	// Until the set has loaded, the file plays silence. Once it is heard, the set is there, and the
+	// file opens again with statistics of its own.
+	f.open(L"surround.tegutest", "speakers_51");
+	CHECK(f.wait_until([&] {
+		f.audio->start_recording();
+		Sleep(50);
+		return channel_rms(f.audio->stop_recording(), 2, 0) > 0.02;
+	}, 2));
+	f.open(L"surround.tegutest", "speakers_51");
+	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }, 4));
+	Sleep(120);
+	f.audio->start_recording();
+	Sleep(200);
+	std::vector<float> virtualized = f.audio->stop_recording();
+	CHECK(f.p->statistics().audio_gaps == 0);
+	CHECK(channel_rms(virtualized, 2, 0) > 0.02 && channel_rms(virtualized, 2, 1) > 0.02);
+
+	f.p->set_conversion({});
+	Sleep(120);
+	f.audio->start_recording();
+	Sleep(200);
+	std::vector<float> plain = f.audio->stop_recording();
+	double difference = 0;
+	size_t count = std::min(plain.size(), virtualized.size());
+	for (size_t i = 0; i < count; i++)
+		difference += double(plain[i] - virtualized[i]) * double(plain[i] - virtualized[i]);
+	CHECK(count > 0 && std::sqrt(difference / double(count)) > 0.01);
 }
 
 // The tone is on the channel of unknown position only, which no speaker plays, and the media
@@ -730,6 +855,8 @@ int wmain(int argc, wchar_t** argv) {
 		{"a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker", a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker},
 		{"speaker_layout_override_plays_the_chosen_layout", speaker_layout_override_plays_the_chosen_layout},
 		{"speaker_settings_apply_while_playing", speaker_settings_apply_while_playing},
+		{"binaural_layout_skips_virtualization_and_crossfeed", binaural_layout_skips_virtualization_and_crossfeed},
+		{"surround_is_virtualized_without_a_gap", surround_is_virtualized_without_a_gap},
 		{"a_channel_of_unknown_position_is_silent", a_channel_of_unknown_position_is_silent},
 		{"more_than_two_channels_without_speakers_fail_to_open", more_than_two_channels_without_speakers_fail_to_open},
 		{"the_users_settings_reach_the_plugin", the_users_settings_reach_the_plugin},

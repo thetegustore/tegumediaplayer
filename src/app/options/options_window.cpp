@@ -102,16 +102,23 @@ std::string_view options_window::current_page() const {
 void options_window::select_page(size_t index) {
 	if (index >= m_pages.size())
 		return;
+	bool visible = IsWindowVisible(m_pages_area) != FALSE;
+	if (visible)
+		SendMessageW(m_pages_area, WM_SETREDRAW, FALSE, 0);
 	m_pages[m_current]->show(false);
 	m_current = index;
 	m_scroll = 0;
-	layout_pages();
+	layout_pages(false, !visible);
 	m_pages[m_current]->show(true);
+	if (visible) {
+		SendMessageW(m_pages_area, WM_SETREDRAW, TRUE, 0);
+		RedrawWindow(m_pages_area, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+	}
 	SetWindowTextW(m_heading, std::wstring(m_pages[m_current]->title()).c_str());
 	SendMessageW(m_list, LB_SETCURSEL, index, 0);
 }
 
-void options_window::layout_pages() {
+void options_window::layout_pages(bool all_pages, bool redraw_scrollbar) {
 	// Showing or hiding the scroll bar changes the width, and a page that got shorter, such as after a
 	// DPI change, scrolls back. Either places the pages once more.
 	for (int pass = 0; pass < 3; pass++) {
@@ -119,6 +126,8 @@ void options_window::layout_pages() {
 		GetClientRect(m_pages_area, &client);
 		int bottom = client.bottom;
 		for (size_t i = 0; i < m_pages.size(); i++) {
+			if (!all_pages && i != m_current)
+				continue;
 			int scroll = i == m_current ? m_scroll : 0;
 			int page_bottom = m_pages[i]->layout({0, -scroll, client.right, client.bottom - scroll}, m_font);
 			if (i == m_current)
@@ -131,7 +140,7 @@ void options_window::layout_pages() {
 			continue;
 		}
 		SCROLLINFO info = {sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS, 0, std::max(0, bottom - 1), UINT(client.bottom), m_scroll};
-		SetScrollInfo(m_pages_area, SB_VERT, &info, TRUE);
+		SetScrollInfo(m_pages_area, SB_VERT, &info, redraw_scrollbar ? TRUE : FALSE);
 		RECT after;
 		GetClientRect(m_pages_area, &after);
 		if (after.right == client.right)
@@ -145,9 +154,13 @@ void options_window::scroll_to(int position) {
 	position = std::clamp(position, 0, std::max(0, info.nMax + 1 - int(info.nPage)));
 	if (position == m_scroll)
 		return;
+	int delta = m_scroll - position;
 	m_scroll = position;
-	layout_pages();
-	RedrawWindow(m_pages_area, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN);
+	SCROLLINFO pos = {sizeof(pos), SIF_POS};
+	pos.nPos = m_scroll;
+	SetScrollInfo(m_pages_area, SB_VERT, &pos, TRUE);
+	ScrollWindowEx(m_pages_area, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
+	RedrawWindow(m_pages_area, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 void options_window::scroll_into_view(HWND control) {
@@ -248,7 +261,14 @@ void options_window::layout() {
 
 	int area_top = px(margin) + px(heading_height) + px(margin / 2);
 	SetWindowPos(m_pages_area, nullptr, page_left, area_top, std::max(0, page_right - page_left), std::max(0, content_bottom - area_top), SWP_NOZORDER | SWP_NOACTIVATE);
-	layout_pages();
+	bool visible = IsWindowVisible(m_pages_area) != FALSE;
+	if (visible)
+		SendMessageW(m_pages_area, WM_SETREDRAW, FALSE, 0);
+	layout_pages(true, !visible);
+	if (visible) {
+		SendMessageW(m_pages_area, WM_SETREDRAW, TRUE, 0);
+		RedrawWindow(m_pages_area, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+	}
 }
 
 LRESULT options_window::handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {

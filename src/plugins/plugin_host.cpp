@@ -433,7 +433,7 @@ private:
 			fail(to_utf8(ui_string(str::plugin_host::audio_format)));
 			return;
 		}
-		if (has_audio && media.speakers.empty()) {
+		if (has_audio && media.speakers.empty() && !media.ambisonic.active()) {
 			fail(to_utf8(format_ui_string(str::plugin_host::audio_speakers, media.channels)));
 			return;
 		}

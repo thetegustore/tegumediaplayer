@@ -39,7 +39,15 @@ int audio_converter::convert(const AVFrame* frame, const AVChannelLayout& layout
 	if (!m_swr || m_format != frame->format || m_rate != frame->sample_rate || av_channel_layout_compare(&m_layout, &in_layout) != 0) {
 		SwrContext* swr = nullptr;
 		m_swr.reset();
-		if (swr_alloc_set_opts2(&swr, &layout, AV_SAMPLE_FMT_FLT, rate, &in_layout, AVSampleFormat(frame->format), frame->sample_rate, 0, nullptr) < 0 || swr_init(swr) < 0) {
+		// swresample doesn't remix ambisonic layouts; when input and output match, pass unspecified
+		// layouts of the same channel count so it converts only sample format and rate
+		AVChannelLayout swr_out = layout;
+		AVChannelLayout swr_in = in_layout;
+		if (layout.order == AV_CHANNEL_ORDER_AMBISONIC && av_channel_layout_compare(&layout, &in_layout) == 0) {
+			swr_out = {AV_CHANNEL_ORDER_UNSPEC, layout.nb_channels, {}, nullptr};
+			swr_in = swr_out;
+		}
+		if (swr_alloc_set_opts2(&swr, &swr_out, AV_SAMPLE_FMT_FLT, rate, &swr_in, AVSampleFormat(frame->format), frame->sample_rate, 0, nullptr) < 0 || swr_init(swr) < 0) {
 			swr_free(&swr);
 			av_channel_layout_uninit(&in_layout);
 			return 0;

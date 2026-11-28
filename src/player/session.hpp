@@ -1,8 +1,11 @@
 #pragma once
 
+#include "audio/ambisonics.hpp"
 #include "audio/audio_conversion.hpp"
 #include "audio/audio_frame.hpp"
+#include "audio/crossfeed.hpp"
 #include "audio/crossover.hpp"
+#include "audio/hrtf.hpp"
 #include "audio/peak_limiter.hpp"
 #include "player/clock.hpp"
 #include "player/frame_queue.hpp"
@@ -41,17 +44,24 @@ struct audio_output_state {
 	double speed = 1;
 
 	// The mixes of the input's speakers into the device's and into stereo for visualizers, the
-	// subwoofer crossover on the device's speakers, and what they were made for
+	// subwoofer crossover on the device's speakers, headphone virtualization / ambisonic rendering,
+	// stereo crossfeed, and what they were made for
 	std::unique_ptr<channel_mix> mix;
 	std::unique_ptr<channel_mix> tap_mix;
 	std::unique_ptr<subwoofer_crossover> crossover;
+	std::shared_ptr<const hrtf_set> hrtf; // that virtualizer and ambisonics were made from
+	std::unique_ptr<hrtf_virtualizer> virtualizer;
+	std::unique_ptr<ambisonic_renderer> ambisonics;
+	std::unique_ptr<crossfeed> crossfeed_filter;
 	speaker_layout in_speakers;
+	ambisonic_format in_ambisonic;
 	audio_output::format out;
 	audio_conversion conversion;
 
-	// Resampled samples in the input's channels, then mixed into the device's and into stereo, not
-	// yet sent to the device
+	// Resampled samples in the input's channels, optional binaural stereo from HRTF/ambisonics,
+	// then mixed into the device's and into stereo, not yet sent to the device
 	std::vector<float> resampled;
+	std::vector<float> binaural;
 	std::vector<float> buffer;
 	std::vector<float> tap_buffer;
 	uint32_t pos = 0;
@@ -126,8 +136,9 @@ struct session {
 	std::atomic<std::shared_ptr<const media_info>> info;
 	std::atomic<bool> has_video = false;
 	std::atomic<bool> has_audio = false;
-	speaker_layout audio_speakers; // of each channel of the audio
-	int audio_sample_rate = 0;     // of the audio as the file has it, in Hz
+	speaker_layout audio_speakers;    // of each channel of the audio, empty when ambisonic
+	ambisonic_format audio_ambisonic; // active when the audio is ambisonic
+	int audio_sample_rate = 0;        // of the audio as the file has it, in Hz
 	bool video_is_picture = false; // a single picture, such as cover art, rather than moving video
 	int video_stream = -1;         // index in the file of the video that plays, or -1
 	std::atomic<int> audio_stream = -1;

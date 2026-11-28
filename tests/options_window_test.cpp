@@ -480,7 +480,7 @@ void save_keeps_every_setting() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true};
+	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true, true, L"C:\\hrtf\\custom.sofa", crossfeed_level::jmeier};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"xm", "openmpt"}};

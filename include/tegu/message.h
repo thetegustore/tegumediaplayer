@@ -480,6 +480,17 @@ enum : uint16_t {
 	video_stream = 18,     // integer, the index of the stream that plays as the video, among the streams info messages name
 	speaker = 19,          // integer, a tegu_speaker, once for each channel in order, in place of channel_mask for players that know it
 	pixel_aspect_ratio = 20, // number, the width of a pixel over its height, 1 when missing
+	ambisonic = 21,        // record of ambisonic_field, for ambisonic audio in place of speaker
+};
+}
+
+// Ambisonic audio description, in place of speaker positions
+namespace ambisonic_field {
+enum : uint16_t {
+	order = 1,         // integer, from 1 (order N has (N + 1)^2 ambisonic channels)
+	ordering = 2,      // integer, a tegu_ambisonic_order_scheme
+	normalization = 3, // integer, a tegu_ambisonic_normalization
+	extra_stereo = 4,  // boolean, a head-locked stereo pair follows the ambisonic channels
 };
 }
 

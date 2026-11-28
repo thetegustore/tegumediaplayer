@@ -49,6 +49,30 @@ video_format read_video_format(const record_reader& fields) {
 	return format;
 }
 
+// Ambisonic layout from the media message, when present and consistent with the channel count
+ambisonic_format read_ambisonic(const record_reader& fields, int channels) {
+	namespace af = msg::ambisonic_field;
+	std::optional<record_reader> record = fields.get_record(msg::media_field::ambisonic);
+	if (!record)
+		return {};
+	int64_t order = record->get_int(af::order).value_or(0);
+	int64_t ordering = record->get_int(af::ordering).value_or(0);
+	int64_t normalization = record->get_int(af::normalization).value_or(0);
+	bool extra_stereo = record->get_bool(af::extra_stereo).value_or(false);
+	if (order < 1 || order > 7)
+		return {};
+	if (ordering != TEGU_AMBISONIC_ORDER_ACN && ordering != TEGU_AMBISONIC_ORDER_FUMA)
+		return {};
+	if (normalization != TEGU_AMBISONIC_NORM_SN3D && normalization != TEGU_AMBISONIC_NORM_N3D && normalization != TEGU_AMBISONIC_NORM_FUMA)
+		return {};
+
+	// Furse-Malham is defined up to third order
+	if ((ordering == TEGU_AMBISONIC_ORDER_FUMA || normalization == TEGU_AMBISONIC_NORM_FUMA) && order > 3)
+		return {};
+	ambisonic_format format = {int(order), tegu_ambisonic_order_scheme(ordering), tegu_ambisonic_normalization(normalization), extra_stereo};
+	return format.total_channels() == channels ? format : ambisonic_format{};
+}
+
 // The speakers the media message names for the channels. A plugin built before speaker lists sends
 // a channel mask, where 0 means the usual layout. Without either, 1 channel is mono and 2 are stereo.
 speaker_layout read_speakers(const record_reader& fields, int channels) {
@@ -74,7 +98,8 @@ plugin_media read_plugin_media(const record_reader& fields) {
 	media.duration = fields.get_number(f::duration).value_or(-1);
 	media.sample_rate = count(fields, f::sample_rate);
 	media.channels = count(fields, f::channels);
-	media.speakers = read_speakers(fields, media.channels);
+	media.ambisonic = read_ambisonic(fields, media.channels);
+	media.speakers = media.ambisonic.active() ? speaker_layout() : read_speakers(fields, media.channels);
 	media.audio_track_count = count(fields, f::audio_track_count);
 	media.width = count(fields, f::width);
 	media.height = count(fields, f::height);
@@ -268,7 +293,9 @@ media_info plugin_file_messages::info(const std::wstring& path, const std::strin
 		audio.index = index;
 		audio.kind = std::wstring(ui_string(s::audio_kind));
 		std::vector<info_field> fields = {{std::wstring(ui_string(s::sample_rate)), format_ui_string(s::hertz, media.sample_rate)}, {std::wstring(ui_string(s::channels)), std::to_wstring(media.channels)}};
-		if (!media.speakers.empty())
+		if (media.ambisonic.active())
+			fields.push_back({std::wstring(ui_string(s::speakers)), from_utf8(describe_ambisonic(media.ambisonic))});
+		else if (!media.speakers.empty())
 			fields.push_back({std::wstring(ui_string(s::speakers)), from_utf8(describe_layout(media.speakers))});
 
 		// Channels the player leaves silent, counted from 1

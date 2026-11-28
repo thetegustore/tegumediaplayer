@@ -9,6 +9,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 
 namespace tegu {
@@ -97,7 +98,7 @@ public:
 		InitCommonControlsEx(&controls);
 		HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window, GWLP_HINSTANCE));
 		auto child = [&](const wchar_t* cls, const wchar_t* text, DWORD style, DWORD ex_style) {
-			HWND c = CreateWindowExW(ex_style, cls, text, WS_CHILD | style, 0, 0, 0, 0, window, nullptr, instance, nullptr);
+			HWND c = CreateWindowExW(ex_style, cls, text, WS_CHILD | WS_CLIPSIBLINGS | style, 0, 0, 0, 0, window, nullptr, instance, nullptr);
 			m_controls.push_back(c);
 			return c;
 		};
@@ -122,9 +123,25 @@ public:
 	// The lists fill the area, so the page never scrolls
 	int layout(const RECT& area, HFONT font) override {
 		auto px = [&](int pixels) { return dpi_scale(m_window, pixels); };
-		auto place = [](HWND c, int x, int y, int w, int h) { SetWindowPos(c, nullptr, x, y, std::max(0, w), std::max(0, h), SWP_NOZORDER | SWP_NOACTIVATE); };
-		for (HWND c : m_controls)
-			SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+		LOGFONTW spec = {};
+		GetObjectW(font, sizeof(spec), &spec);
+		if (font != m_font || std::memcmp(&spec, &m_font_spec, sizeof(spec)) != 0) {
+			for (HWND c : m_controls)
+				SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+			m_font = font;
+			m_font_spec = spec;
+		}
+
+		HDWP defer = BeginDeferWindowPos(int(m_controls.size()));
+		auto place = [&](HWND c, int x, int y, int w, int h) {
+			w = std::max(0, w);
+			h = std::max(0, h);
+			constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS;
+			if (defer)
+				defer = DeferWindowPos(defer, c, nullptr, x, y, w, h, flags);
+			if (!defer)
+				SetWindowPos(c, nullptr, x, y, w, h, flags);
+		};
 
 		// The plugins over the top half, the remembered files under them, and Forget under those
 		int width = area.right - area.left;
@@ -139,6 +156,8 @@ public:
 		place(m_handler_list, area.left, y, width, lists_height - lists_height / 2);
 		y += lists_height - lists_height / 2 + px(gap / 2);
 		place(m_forget, area.right - px(button_width), y, px(button_width), px(button_height));
+		if (defer)
+			EndDeferWindowPos(defer);
 		ListView_SetColumnWidth(m_plugin_list, 3, LVSCW_AUTOSIZE_USEHEADER);
 		ListView_SetColumnWidth(m_handler_list, 1, LVSCW_AUTOSIZE_USEHEADER);
 		return area.bottom;
@@ -227,6 +246,8 @@ private:
 	std::vector<plugin_description> m_plugins;
 	std::vector<remembered_handler> m_remembered; // as loaded, which the rows of the list point into
 	HWND m_window = nullptr;
+	HFONT m_font = nullptr;
+	LOGFONTW m_font_spec = {};
 	std::vector<HWND> m_controls;
 	HWND m_plugins_label = nullptr;
 	HWND m_plugin_list = nullptr;

@@ -114,6 +114,31 @@ typedef enum tegu_speaker {
 	TEGU_SPEAKER_UNKNOWN = 0x300,
 } tegu_speaker;
 
+// Channel ordering of an ambisonic stream
+typedef enum tegu_ambisonic_order_scheme {
+	TEGU_AMBISONIC_ORDER_NONE = 0,
+	TEGU_AMBISONIC_ORDER_ACN = 1,  // Ambisonic Channel Numbering (AmbiX): n = l * (l + 1) + m
+	TEGU_AMBISONIC_ORDER_FUMA = 2, // Furse-Malham, up to third order: W X Y Z, R S T U V, K L M N O P Q
+} tegu_ambisonic_order_scheme;
+
+// Spherical harmonic normalization of an ambisonic stream
+typedef enum tegu_ambisonic_normalization {
+	TEGU_AMBISONIC_NORM_NONE = 0,
+	TEGU_AMBISONIC_NORM_SN3D = 1, // Schmidt semi-normalized (AmbiX)
+	TEGU_AMBISONIC_NORM_N3D = 2,  // full 3D orthonormal
+	TEGU_AMBISONIC_NORM_FUMA = 3, // Furse-Malham, up to third order
+} tegu_ambisonic_normalization;
+
+// Ambisonic audio description in place of a speaker list. order is 0 when the audio isn't ambisonic.
+// A stream of order N has (N + 1)^2 ambisonic channels, optionally followed by a head-locked stereo
+// pair (L, R) when extra_stereo is 1 (as in Opus channel mapping family 2).
+typedef struct tegu_ambisonic {
+	uint32_t order;         // 1, 2, 3, ..., or 0 when not ambisonic
+	uint32_t ordering;      // tegu_ambisonic_order_scheme
+	uint32_t normalization; // tegu_ambisonic_normalization
+	uint32_t extra_stereo;  // 1 when a head-locked stereo pair follows the ambisonic channels
+} tegu_ambisonic;
+
 // Samples that play from the time on. The samples stay valid until the plugin's next call.
 typedef struct tegu_audio_block {
 	const float* samples; // interleaved

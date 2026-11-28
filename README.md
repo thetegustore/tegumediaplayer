@@ -197,6 +197,22 @@ License, whose text ships as `licenses/nlohmann-json.txt`.
 Tegu Media Player uses pugixml (https://pugixml.org) under the MIT License, whose text ships as
 `licenses/pugixml.txt`.
 
+Tegu Media Player uses libmysofa (https://github.com/hoene/libmysofa) by Symonics GmbH and Christian
+Hoene under the BSD 3-Clause License, whose text ships as `licenses/libmysofa.txt`. libmysofa
+includes kdtree by John Tsiombikas under the BSD 3-Clause License, whose text ships as
+`licenses/kdtree.txt`.
+
+Tegu Media Player uses PFFFT (https://github.com/marton78/pffft) by Julien Pommier, Hayati Ayguen
+and Dario Mambro, which is based on FFTPACK by the University Corporation for Atmospheric Research,
+under a BSD-style license whose text ships as `licenses/pffft.txt`.
+
+Tegu Media Player and its VGM plugin use zlib by Jean-loup Gailly and Mark Adler under the zlib
+License, whose text ships as `licenses/zlib.txt`.
+
+Tegu Media Player comes with the Neumann KU 100 HRTF set measured by Benjamin Bernschütz at TH Köln
+(https://doi.org/10.5281/zenodo.3928297), unchanged, under Creative Commons Attribution-ShareAlike
+3.0, whose terms and attribution ship as `licenses/th-koeln-ku100.txt`.
+
 The FFmpeg plugin uses FFmpeg (https://ffmpeg.org) under the GNU Lesser General Public License
 version 3 or later, whose text ships as `licenses/FFmpeg.txt`. FFmpeg is linked as separate DLLs in
 `plugins/ffmpeg`, which you can replace with your own build. The FFmpeg source code is available
@@ -207,9 +223,6 @@ The OpenMPT plugin uses libopenmpt (https://lib.openmpt.org/libopenmpt/) by the 
 Developers and Contributors under the BSD 3-Clause License, whose text ships as
 `licenses/libopenmpt.txt`. libopenmpt includes miniz under the MIT License, whose text ships as
 `licenses/miniz.txt`, minimp3 under CC0, and stb_vorbis in the public domain.
-
-The VGM plugin uses zlib by Jean-loup Gailly and Mark Adler under the zlib License, whose text ships
-as `licenses/zlib.txt`.
 
 The PMD plugin uses the PMD driver of foo_input_pmd by Peter Stuer
 (https://github.com/stuerp/foo_input_pmd), which is based on PMDWin by C60 and Masahiro Kajihara,

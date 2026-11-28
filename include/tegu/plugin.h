@@ -42,10 +42,12 @@ typedef struct tegu_media {
 
 	// Audio, as interleaved 32-bit float samples. No audio when channels is 0. speakers points at the
 	// speaker of each channel in order, such as tegu::layouts::stereo, and the player reads it during
-	// open. Without it, 1 channel is mono and 2 are stereo, and more channels fail to open.
+	// open. Without it, 1 channel is mono and 2 are stereo, and more channels fail to open unless
+	// ambisonic.order is set.
 	int sample_rate;
 	int channels;
 	const tegu_speaker* speakers;
+	tegu_ambisonic ambisonic;
 	int audio_track_count; // tracks select_audio_track can choose between
 
 	// Video, in frames of this size and format. No video when width is 0. The format is video_format
@@ -793,7 +795,16 @@ inline void* open_file(void* handle, const uint8_t* request, uint32_t size) {
 	if (media.channels > 0) {
 		reply.add_int(mf::sample_rate, media.sample_rate);
 		reply.add_int(mf::channels, media.channels);
-		if (media.speakers) {
+		if (media.ambisonic.order > 0) {
+			namespace af = tegu::msg::ambisonic_field;
+			reply.begin_record(mf::ambisonic);
+			reply.add_int(af::order, media.ambisonic.order);
+			reply.add_int(af::ordering, media.ambisonic.ordering);
+			reply.add_int(af::normalization, media.ambisonic.normalization);
+			if (media.ambisonic.extra_stereo)
+				reply.add_bool(af::extra_stereo, true);
+			reply.end_record();
+		} else if (media.speakers) {
 			for (int i = 0; i < media.channels; i++)
 				reply.add_int(mf::speaker, media.speakers[i]);
 			if (uint32_t mask = tegu::layouts::channel_mask({media.speakers, size_t(media.channels)}))

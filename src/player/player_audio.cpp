@@ -24,26 +24,75 @@ speaker_layout device_speakers(const audio_output::format& fmt) {
 	return speakers.size() == size_t(fmt.channels) ? speakers : usual_layout(fmt.channels);
 }
 
+// Buffered frames inside the HRTF / ambisonic convolver, in output sample rate frames
+size_t convolver_latency(const audio_output_state& a) {
+	if (a.ambisonics)
+		return a.ambisonics->latency();
+	if (a.virtualizer)
+		return a.virtualizer->latency();
+	return 0;
+}
+
+// Mixes stereo binaural samples into the device's buffer and the visualizers' stereo buffer
+void mix_binaural(audio_output_state& a) {
+	size_t frames = a.binaural.size() / 2;
+	a.buffer.resize(frames * size_t(a.out.channels));
+	a.mix->apply(a.binaural.data(), frames, a.buffer.data());
+	a.tap_buffer = a.binaural;
+	a.count = uint32_t(frames);
+	a.pos = 0;
+}
+
 // Mixes what the resampler gave into the buffer for the device and the visualizers' stereo
 void mix_resampled(audio_output_state& a, int in_channels) {
 	size_t frames = a.resampled.size() / size_t(in_channels);
+	if (a.ambisonics || a.virtualizer) {
+		a.binaural.clear();
+		if (a.ambisonics)
+			a.ambisonics->process(a.resampled.data(), frames, a.binaural);
+		else
+			a.virtualizer->process(a.resampled.data(), frames, a.binaural);
+		mix_binaural(a);
+		return;
+	}
 	a.buffer.resize(frames * size_t(a.out.channels));
 	a.tap_buffer.resize(frames * 2);
 	a.mix->apply(a.resampled.data(), frames, a.buffer.data());
 	if (a.crossover)
 		a.crossover->process(a.buffer.data(), frames);
+	if (a.crossfeed_filter && a.out.channels == 2)
+		a.crossfeed_filter->process(a.buffer.data(), frames);
 	a.tap_mix->apply(a.resampled.data(), frames, a.tap_buffer.data());
 	a.count = uint32_t(frames);
 	a.pos = 0;
 }
 
-// Puts the samples the resampler still holds into the buffer, which then plays from where the
-// resampler stood. Returns whether it held any.
+// Puts the samples the resampler (and any convolver) still holds into the buffer, which then plays
+// from where they stood. Returns whether any samples came out.
 bool flush_resampler(audio_output_state& a) {
 	int channels = a.resample->channels();
-	double pts = a.next_pts - a.resample->latency() / a.in_rate;
+	double pts = a.next_pts - a.resample->latency() / a.in_rate - double(convolver_latency(a)) * a.speed / a.out.sample_rate;
 	a.resampled.clear();
 	a.resample->flush(a.resampled);
+	if (a.ambisonics || a.virtualizer) {
+		a.binaural.clear();
+		if (!a.resampled.empty()) {
+			size_t frames = a.resampled.size() / size_t(channels);
+			if (a.ambisonics)
+				a.ambisonics->process(a.resampled.data(), frames, a.binaural);
+			else
+				a.virtualizer->process(a.resampled.data(), frames, a.binaural);
+		}
+		if (a.ambisonics)
+			a.ambisonics->flush(a.binaural);
+		else
+			a.virtualizer->flush(a.binaural);
+		if (a.binaural.empty())
+			return false;
+		mix_binaural(a);
+		a.pts = pts;
+		return true;
+	}
 	if (a.resampled.empty())
 		return false;
 	mix_resampled(a, channels);
@@ -129,14 +178,17 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 	a.pos = a.count = 0;
 	audio_conversion conversion = *m_audio_conversion.load();
 
-	// A device of other speakers, or other speaker settings, takes new mixes and crossover. The
-	// samples resampled for the old device's rate start over.
+	// A device of other speakers, or other speaker/headphone settings, takes new mixes and filters.
+	// The samples resampled for the old device's rate start over.
 	if (a.out != fmt || a.conversion != conversion) {
 		if (a.out.sample_rate != fmt.sample_rate || a.conversion.resampler != conversion.resampler || a.conversion.zero_crossings != conversion.zero_crossings)
 			a.resample.reset();
 		a.mix.reset();
 		a.tap_mix.reset();
 		a.crossover.reset();
+		a.virtualizer.reset();
+		a.ambisonics.reset();
+		a.crossfeed_filter.reset();
 		a.out = fmt;
 		a.conversion = conversion;
 	}
@@ -150,7 +202,7 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			continue;
 		}
 
-		// The first frame after a seek starts the resampler and stateful speaker filters over and
+		// The first frame after a seek starts the resampler and stateful audio filters over and
 		// looks up what to skip
 		if (q->serial != a.serial) {
 			a.serial = q->serial;
@@ -161,6 +213,12 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 				a.mix->reset();
 			if (a.crossover)
 				a.crossover->reset();
+			if (a.virtualizer)
+				a.virtualizer->reset();
+			if (a.ambisonics)
+				a.ambisonics->reset();
+			if (a.crossfeed_filter)
+				a.crossfeed_filter->reset();
 			a.resampler_drained = false;
 		}
 
@@ -174,8 +232,10 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 				return true;
 		}
 
+		bool is_ambisonic = s.audio_ambisonic.active();
+		int expected_channels = is_ambisonic ? s.audio_ambisonic.total_channels() : int(s.audio_speakers.size());
 		int remaining = frame.frames() - q->consumed;
-		if (remaining <= 0 || frame.sample_rate <= 0 || s.audio_speakers.size() != size_t(frame.channels)) {
+		if (remaining <= 0 || frame.sample_rate <= 0 || frame.channels != expected_channels) {
 			s.audio_frames.pop();
 			continue;
 		}
@@ -183,19 +243,56 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.resample = std::make_unique<resampler>(conversion.resampler, frame.channels, conversion.zero_crossings);
 			a.in_rate = frame.sample_rate;
 		}
-		if (!a.mix || a.in_speakers != s.audio_speakers) {
+		// Ambisonics, and surround with headphone virtualization on, play through the HRTF set, which
+		// loads on a thread of its own. Until it has, nothing plays.
+		bool virtualize = !is_ambisonic && conversion.headphone_virtualization && is_surround_layout(s.audio_speakers);
+		std::shared_ptr<const hrtf_set> hrtf;
+		if (is_ambisonic || virtualize) {
+			m_hrtf.request(conversion.hrtf_path);
+			hrtf = m_hrtf.current();
+			if (!hrtf)
+				return false;
+		}
+
+		if (!a.mix || a.in_speakers != s.audio_speakers || a.in_ambisonic != s.audio_ambisonic || a.hrtf != hrtf) {
 			speaker_layout stereo = usual_layout(2);
 			speaker_layout target = resolve_output_speakers(device_speakers(fmt), conversion.speaker_layout);
 			a.in_speakers = s.audio_speakers;
-			a.mix = std::make_unique<channel_mix>(s.audio_speakers, target, conversion.mix(), fmt.sample_rate);
-			mix_options tap_options;
-			tap_options.levels = conversion.levels;
-			tap_options.prevent_clipping = conversion.prevent_clipping;
-			a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo, tap_options);
-			if (conversion.subwoofer_crossover > 0)
-				a.crossover = std::make_unique<subwoofer_crossover>(target, fmt.sample_rate, conversion.subwoofer_crossover);
-			else
-				a.crossover.reset();
+			a.in_ambisonic = s.audio_ambisonic;
+			a.hrtf = hrtf;
+			a.virtualizer.reset();
+			a.ambisonics.reset();
+			a.crossover.reset();
+			a.crossfeed_filter.reset();
+
+			bool binaural = !is_ambisonic && is_binaural_layout(s.audio_speakers);
+			if (is_ambisonic) {
+				a.ambisonics = std::make_unique<ambisonic_renderer>(s.audio_ambisonic, *hrtf, fmt.sample_rate);
+				mix_options binaural_mix;
+				binaural_mix.balance = conversion.balance;
+				binaural_mix.mono = conversion.mono;
+				a.mix = std::make_unique<channel_mix>(stereo, target, binaural_mix, fmt.sample_rate);
+				a.tap_mix = std::make_unique<channel_mix>(stereo, stereo);
+			} else if (virtualize) {
+				a.virtualizer = std::make_unique<hrtf_virtualizer>(s.audio_speakers, *hrtf, fmt.sample_rate);
+				mix_options binaural_mix;
+				binaural_mix.balance = conversion.balance;
+				binaural_mix.mono = conversion.mono;
+				a.mix = std::make_unique<channel_mix>(stereo, target, binaural_mix, fmt.sample_rate);
+				a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo);
+			} else {
+				if (conversion.subwoofer_crossover > 0)
+					a.crossover = std::make_unique<subwoofer_crossover>(target, fmt.sample_rate, conversion.subwoofer_crossover);
+				mix_options options = conversion.mix();
+				options.bass_to_lfe = a.crossover && a.crossover->active();
+				a.mix = std::make_unique<channel_mix>(s.audio_speakers, target, options, fmt.sample_rate);
+				mix_options tap_options;
+				tap_options.levels = conversion.levels;
+				tap_options.prevent_clipping = conversion.prevent_clipping;
+				a.tap_mix = std::make_unique<channel_mix>(s.audio_speakers, stereo, tap_options);
+				if (!binaural && conversion.crossfeed != crossfeed_level::off && target.size() == 2)
+					a.crossfeed_filter = std::make_unique<crossfeed>(conversion.crossfeed, fmt.sample_rate);
+			}
 		}
 		a.speed = m_speed;
 		a.resample->set_ratio(double(frame.sample_rate) * a.speed / fmt.sample_rate);
@@ -217,10 +314,10 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.drop_until = NAN;
 		}
 
-		// The next slice of the frame. Its output plays from where the resampler stood, which is the
-		// input it holds back before the slice.
+		// The next slice of the frame. Its output plays from where the resampler and convolver stood,
+		// which is the input they hold back before the slice.
 		int slice = std::min(remaining, std::max(1, int(std::ceil(longest_resampled * frame.sample_rate * a.speed))));
-		double output_pts = pts - a.resample->latency() / frame.sample_rate;
+		double output_pts = pts - a.resample->latency() / frame.sample_rate - double(convolver_latency(a)) * a.speed / fmt.sample_rate;
 		a.resampled.clear();
 		a.resample->process(frame.samples.data() + size_t(q->consumed) * size_t(frame.channels), size_t(slice), a.resampled);
 		q->consumed += slice;
@@ -231,6 +328,8 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			continue;
 
 		mix_resampled(a, frame.channels);
+		if (a.count == 0)
+			continue;
 		a.pts = output_pts;
 		return true;
 	}

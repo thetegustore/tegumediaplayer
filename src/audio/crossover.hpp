@@ -45,7 +45,7 @@ public:
 private:
 	struct main_channel {
 		size_t index;
-		std::array<biquad, 2> high;
+		lr4_crossover split;
 	};
 	struct lfe_channel {
 		size_t index;
@@ -56,7 +56,6 @@ private:
 	bool m_active = false;
 	std::vector<main_channel> m_mains;
 	std::vector<lfe_channel> m_lfes;
-	std::array<biquad, 2> m_low;
 };
 
 }

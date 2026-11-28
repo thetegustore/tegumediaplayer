@@ -224,6 +224,7 @@ void plugin_source::publish(const opened_payload& opened) {
 	s.has_audio = has_audio;
 	s.has_video = has_video;
 	s.audio_speakers = media.speakers;
+	s.audio_ambisonic = media.ambisonic;
 	s.audio_sample_rate = media.sample_rate;
 	s.rotation = media.rotation;
 	if (has_video)

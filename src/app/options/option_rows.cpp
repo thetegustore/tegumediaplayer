@@ -7,6 +7,9 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <cwchar>
 
 namespace tegu {
 
@@ -69,7 +72,7 @@ void option_rows::create(HWND window) {
 
 HWND option_rows::child(const wchar_t* cls, const wchar_t* text, DWORD style, DWORD ex_style) {
 	HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(m_window, GWLP_HINSTANCE));
-	return CreateWindowExW(ex_style, cls, text, WS_CHILD | style, 0, 0, 0, 0, m_window, nullptr, instance, nullptr);
+	return CreateWindowExW(ex_style, cls, text, WS_CHILD | WS_CLIPSIBLINGS | style, 0, 0, 0, 0, m_window, nullptr, instance, nullptr);
 }
 
 void option_rows::add_help(row& r, const wchar_t* help) {
@@ -176,7 +179,6 @@ HWND option_rows::add_text(const wchar_t* label, const wchar_t* help) {
 
 int option_rows::layout(const RECT& area, HFONT font) {
 	auto px = [&](int pixels) { return dpi_scale(m_window, pixels); };
-	auto place = [](HWND c, int x, int y, int w, int h) { SetWindowPos(c, nullptr, x, y, std::max(0, w), std::max(0, h), SWP_NOZORDER | SWP_NOACTIVATE); };
 
 	// The question mark comes in the size of small icons at the window's DPI
 	int icon_size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(m_window));
@@ -196,22 +198,47 @@ int option_rows::layout(const RECT& area, HFONT font) {
 	if (m_tooltip)
 		SendMessageW(m_tooltip, TTM_SETMAXTIPWIDTH, 0, px(tooltip_width));
 
-	// Headings in a heavier weight of the font
-	if (m_heading_font)
-		DeleteObject(m_heading_font);
+	// Headings in a heavier weight of the font. The heading font is made again only when it no longer
+	// matches, and a control gets a font only when it has another, since setting one redraws it.
 	LOGFONTW heading = {};
 	GetObjectW(font, sizeof(heading), &heading);
 	heading.lfWeight = FW_SEMIBOLD;
-	m_heading_font = CreateFontIndirectW(&heading);
+	LOGFONTW current = {};
+	bool heading_matches = m_heading_font && GetObjectW(m_heading_font, sizeof(current), &current) == sizeof(current)
+		&& std::memcmp(&current, &heading, offsetof(LOGFONTW, lfFaceName)) == 0
+		&& std::wcscmp(current.lfFaceName, heading.lfFaceName) == 0;
+	HFONT old_heading = nullptr;
+	if (!heading_matches) {
+		old_heading = m_heading_font;
+		m_heading_font = CreateFontIndirectW(&heading);
+	}
+	bool font_changed = false;
+	for (const row& r : m_rows) {
+		HFONT wanted = r.heading ? m_heading_font : font;
+		for (HWND c : {r.label, r.control, r.after, r.button}) {
+			if (c && reinterpret_cast<HFONT>(SendMessageW(c, WM_GETFONT, 0, 0)) != wanted) {
+				SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(wanted), FALSE);
+				font_changed = true;
+			}
+		}
+	}
+	if (old_heading)
+		DeleteObject(old_heading);
+
+	HDWP defer = BeginDeferWindowPos(int(m_rows.size()) * 5);
+	auto place = [&](HWND c, int x, int y, int w, int h) {
+		w = std::max(0, w);
+		h = std::max(0, h);
+		constexpr UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS;
+		if (defer)
+			defer = DeferWindowPos(defer, c, nullptr, x, y, w, h, flags);
+		if (!defer)
+			SetWindowPos(c, nullptr, x, y, w, h, flags);
+	};
 
 	int y = area.top;
 	int control_left = area.left + px(label_width);
 	for (const row& r : m_rows) {
-		for (HWND c : {r.label, r.control, r.after, r.button}) {
-			if (c)
-				SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(r.heading ? m_heading_font : font), TRUE);
-		}
-
 		// The rows of a group are indented, and their controls stay in the column of the others
 		int left = area.left + r.indent * px(group_indent);
 		if (r.label)
@@ -248,10 +275,7 @@ int option_rows::layout(const RECT& area, HFONT font) {
 				place(r.button, button_left, y, px(button_width), px(row_height));
 			help_left = right + help_gap;
 		} else if (r.arrows) {
-			// The arrows take their place inside the box's right end again, which also enables them
 			place(r.control, control_left, y, px(number_width), px(row_height));
-			SendMessageW(r.arrows, UDM_SETBUDDY, reinterpret_cast<WPARAM>(r.control), 0);
-			EnableWindow(r.arrows, IsWindowEnabled(r.control));
 			after_left += px(number_width);
 			help_left = after_left + help_gap;
 		} else if (r.box) {
@@ -281,6 +305,19 @@ int option_rows::layout(const RECT& area, HFONT font) {
 		}
 		y += px(row_height) + px(row_gap);
 	}
+	if (defer)
+		EndDeferWindowPos(defer);
+
+	// The arrows take their place inside each box's right end once the boxes are placed, which also
+	// enables them
+	for (const row& r : m_rows) {
+		if (r.arrows) {
+			SendMessageW(r.arrows, UDM_SETBUDDY, reinterpret_cast<WPARAM>(r.control), 0);
+			EnableWindow(r.arrows, IsWindowEnabled(r.control));
+		}
+	}
+	if (font_changed && IsWindowVisible(m_window))
+		InvalidateRect(m_window, nullptr, TRUE);
 	return y;
 }
 

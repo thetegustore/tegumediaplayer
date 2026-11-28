@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <numbers>
@@ -37,10 +38,6 @@ struct side {
 	tegu_speaker front, back, side_speaker, of_center, top_front;
 };
 constexpr side sides[2] = {{FL, BL, SL, FLC, TFL}, {FR, BR, SR, FRC, TFR}};
-
-bool is_lfe(tegu_speaker s) {
-	return s == LFE || s == LFE2;
-}
 
 bool is_matrix_surround(tegu_speaker s) {
 	return s == BL || s == BR || s == SL || s == SR || s == BC;
@@ -414,11 +411,29 @@ std::vector<double> mix_matrix(std::span<const tegu_speaker> input, std::span<co
 	}
 
 	if (options.prevent_clipping && !input.empty()) {
+		// With the crossover, each LFE also gets its share of the summed bass of the other speakers
+		size_t lfe_count = 0;
+		std::vector<double> main_sum(input.size(), 0.0);
+		if (options.bass_to_lfe) {
+			for (size_t o = 0; o < output.size(); o++) {
+				if (is_lfe(output[o]))
+					lfe_count++;
+				else if (has_position(output[o])) {
+					for (size_t i = 0; i < input.size(); i++)
+						main_sum[i] += matrix[o * input.size() + i];
+				}
+			}
+		}
+
 		double max_sum = 0;
 		for (size_t o = 0; o < output.size(); o++) {
+			bool gets_bass = lfe_count > 0 && is_lfe(output[o]);
 			double sum = 0;
-			for (size_t i = 0; i < input.size(); i++)
+			for (size_t i = 0; i < input.size(); i++) {
 				sum += std::fabs(matrix[o * input.size() + i]);
+				if (gets_bass)
+					sum += std::fabs(main_sum[i]) / double(lfe_count);
+			}
 			max_sum = std::max(max_sum, sum);
 		}
 		if (max_sum > 1.0) {
@@ -491,12 +506,23 @@ channel_mix::channel_mix(std::span<const tegu_speaker> input, std::span<const te
 				m_source[size_t(o)] = i;
 			}
 		}
+		if (m_copies && m_inputs == m_outputs) {
+			m_identity = true;
+			for (int o = 0; o < m_outputs; o++) {
+				if (m_source[size_t(o)] != o)
+					m_identity = false;
+			}
+		}
 	}
 }
 
 void channel_mix::apply(const float* input, size_t frames, float* output) {
 	auto ins = size_t(m_inputs);
 	auto outs = size_t(m_outputs);
+	if (m_identity) {
+		std::memcpy(output, input, frames * outs * sizeof(float));
+		return;
+	}
 	if (m_copies) {
 		for (size_t f = 0; f < frames; f++) {
 			for (size_t o = 0; o < outs; o++) {

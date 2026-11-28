@@ -35,6 +35,7 @@ struct mix_options {
 	upmix_mode upmix = upmix_mode::off;
 	int balance = 0; // -100 (left) to 100 (right)
 	bool mono = false; // mix every channel into each positioned full-range speaker
+	bool bass_to_lfe = false; // a subwoofer crossover after the mix adds the other speakers' bass to the LFE
 
 	bool operator==(const mix_options&) const = default;
 };
@@ -89,6 +90,7 @@ private:
 	int m_inputs;
 	int m_outputs;
 	std::vector<float> m_matrix;
+	bool m_identity = false;   // output is an exact copy of input
 	bool m_copies = false;     // each output channel is one input channel at full level
 	std::vector<int> m_source; // with m_copies, the input channel of each output channel, or -1
 

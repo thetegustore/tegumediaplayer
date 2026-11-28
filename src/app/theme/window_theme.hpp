@@ -11,7 +11,7 @@ namespace tegu {
 // message first. In the light mode the window and its controls look as Windows draws them.
 class window_theme {
 public:
-	window_theme() = default;
+	window_theme();
 	~window_theme();
 
 	window_theme(const window_theme&) = delete;

@@ -1,0 +1,13 @@
+Spherical Far-Field HRIR Compilation of the Neumann KU100
+
+Benjamin Bernschütz, TH Köln (Technische Hochschule Köln), Institute of Communications Engineering.
+Measured in 2012 and described in: B. Bernschütz, "A Spherical Far Field HRIR/HRTF Compilation of
+the Neumann KU 100", 39th DAGA, Merano, 2013. Published at https://doi.org/10.5281/zenodo.3928297
+
+Tegu Media Player ships the file HRIR_L2702.sofa, the 2702-point Lebedev grid, unchanged.
+
+The file states its license as Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0), and the
+Zenodo record states Creative Commons Attribution 3.0 Unported (CC BY 3.0). Tegu Media Player keeps
+to the terms of both: it credits the author, names the licenses and ships the file unchanged.
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+https://creativecommons.org/licenses/by/3.0/legalcode

@@ -69,7 +69,7 @@ void wrong_types_give_defaults() {
 void unknown_choices_give_defaults() {
 	temporary_folder folder;
 	std::filesystem::path path = folder.path / "settings.json";
-	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}, "audio": {"speaker_layout": "99.9", "upmix": "surround", "subwoofer_crossover": "low"}})");
+	write_text(path, R"({"general": {"duration": "elapsed", "theme": "sepia"}, "video": {"upscale": "lanczos"}, "audio": {"speaker_layout": "99.9", "upmix": "surround", "subwoofer_crossover": "low", "crossfeed": "extreme"}})");
 	CHECK(settings_file(path).load() == settings{});
 }
 
@@ -92,7 +92,7 @@ void every_setting_loads_back() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true};
+	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true, true, L"C:\\hrtf\\kemar.sofa", crossfeed_level::cmoy};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"", "ffmpeg"}, {"xm", "openmpt"}};

@@ -444,6 +444,9 @@ void player::set_speed(double speed) {
 }
 
 void player::set_conversion(const audio_conversion& conversion) {
+	// The set loads before anything plays through it
+	if (conversion.headphone_virtualization)
+		m_hrtf.request(conversion.hrtf_path);
 	m_audio_conversion = std::make_shared<const audio_conversion>(conversion);
 }
 

@@ -123,12 +123,18 @@ void resampler::append(const float* input, size_t frames) {
 		restart_steps();
 	}
 	size_t channels = size_t(m_channels);
-	for (size_t c = 0; c < channels; c++) {
-		std::vector<float>& plane = m_planes[c];
-		plane.resize(m_size + frames + plane_slack);
-		float* to = plane.data() + m_size;
-		for (size_t i = 0; i < frames; i++)
-			to[i] = input[i * channels + c];
+	if (channels == 2) {
+		m_planes[0].resize(m_size + frames + plane_slack);
+		m_planes[1].resize(m_size + frames + plane_slack);
+		deinterleave_stereo(input, m_planes[0].data() + m_size, m_planes[1].data() + m_size, frames);
+	} else {
+		for (size_t c = 0; c < channels; c++) {
+			std::vector<float>& plane = m_planes[c];
+			plane.resize(m_size + frames + plane_slack);
+			float* to = plane.data() + m_size;
+			for (size_t i = 0; i < frames; i++)
+				to[i] = input[i * channels + c];
+		}
 	}
 	m_size += frames;
 }
@@ -198,10 +204,164 @@ void resampler::produce(std::vector<float>& out, double end) {
 	size_t at = out.size();
 	auto channels = size_t(m_channels);
 	out.resize(at + expected * channels);
+	float* dst = out.data() + at;
 	size_t made = 0;
-	while (m_position < limit && made < expected) {
-		output_frame(out.data() + at + made * channels, f, half);
-		made++;
+
+	auto next_pos = [&](int64_t steps) -> double {
+		if (m_input_rate == 0)
+			return m_start + double(steps) * m_ratio;
+		int64_t input = steps * m_input_rate;
+		return m_start + double(input / m_output_rate) + double(input % m_output_rate) / double(m_output_rate);
+	};
+
+	// Fast hoisted loops for steady-state resampling without per-sample mode dispatch or weight
+	// buffer round-trips
+	if (m_kind == resampler_kind::sinc && f == m_bank_cutoff) {
+		auto taps = size_t(2 * half);
+		size_t padded = (taps + tap_group - 1) / tap_group * tap_group;
+		const float* bank = m_bank.data();
+		const float* delta = m_bank_delta.data();
+		int64_t steps = m_steps;
+		double pos = m_position;
+
+		if (channels == 2) {
+			const float* p0 = m_planes[0].data();
+			const float* p1 = m_planes[1].data();
+			while (pos < limit && made < expected) {
+				auto n = ptrdiff_t(pos);
+				double frac = pos - double(n);
+				if (m_ratio == 1 && frac == 0) {
+					dst[0] = p0[n];
+					dst[1] = p1[n];
+				} else {
+					ptrdiff_t tap_start = n - half + 1;
+					double phase = frac * bank_phases;
+					auto p = std::min(size_t(phase), size_t(bank_phases - 1));
+					auto t = float(phase - double(p));
+					const float* low = bank + p * padded;
+					if (t == 0.0f)
+						dot_product_2ch(low, p0 + tap_start, p1 + tap_start, padded, dst[0], dst[1]);
+					else
+						dot_product_interp_2ch(low, delta + p * padded, t, p0 + tap_start, p1 + tap_start, padded, dst[0], dst[1]);
+				}
+				dst += 2;
+				made++;
+				pos = next_pos(++steps);
+			}
+		} else if (channels == 1) {
+			const float* p0 = m_planes[0].data();
+			while (pos < limit && made < expected) {
+				auto n = ptrdiff_t(pos);
+				double frac = pos - double(n);
+				if (m_ratio == 1 && frac == 0) {
+					dst[0] = p0[n];
+				} else {
+					ptrdiff_t tap_start = n - half + 1;
+					double phase = frac * bank_phases;
+					auto p = std::min(size_t(phase), size_t(bank_phases - 1));
+					auto t = float(phase - double(p));
+					const float* low = bank + p * padded;
+					dst[0] = t == 0.0f
+						? dot_product(low, p0 + tap_start, padded)
+						: dot_product_interp_1ch(low, delta + p * padded, t, p0 + tap_start, padded);
+				}
+				dst++;
+				made++;
+				pos = next_pos(++steps);
+			}
+		} else {
+			m_weights.resize(padded);
+			float* weights = m_weights.data();
+			while (pos < limit && made < expected) {
+				auto n = ptrdiff_t(pos);
+				double frac = pos - double(n);
+				if (m_ratio == 1 && frac == 0) {
+					for (size_t c = 0; c < channels; c++)
+						dst[c] = m_planes[c][size_t(n)];
+				} else {
+					ptrdiff_t tap_start = n - half + 1;
+					double phase = frac * bank_phases;
+					auto p = std::min(size_t(phase), size_t(bank_phases - 1));
+					auto t = float(phase - double(p));
+					const float* low = bank + p * padded;
+					const float* w = low;
+					if (t != 0.0f) {
+						interpolate_delta(low, delta + p * padded, t, weights, padded);
+						w = weights;
+					}
+					for (size_t c = 0; c < channels; c++)
+						dst[c] = dot_product(w, m_planes[c].data() + tap_start, padded);
+				}
+				dst += channels;
+				made++;
+				pos = next_pos(++steps);
+			}
+		}
+		m_steps = steps;
+		m_position = pos;
+	} else if (m_kind == resampler_kind::cubic && channels == 2) {
+		const float* p0 = m_planes[0].data();
+		const float* p1 = m_planes[1].data();
+		int64_t steps = m_steps;
+		double pos = m_position;
+		while (pos < limit && made < expected) {
+			auto n = ptrdiff_t(pos);
+			auto t = float(pos - double(n));
+			const float* x0 = p0 + n;
+			const float* x1 = p1 + n;
+			float c0 = x0[0];
+			float c1 = 0.5f * (x0[1] - x0[-1]);
+			float c2 = x0[-1] - 2.5f * x0[0] + 2.0f * x0[1] - 0.5f * x0[2];
+			float c3 = 0.5f * (x0[2] - x0[-1]) + 1.5f * (x0[0] - x0[1]);
+			dst[0] = ((c3 * t + c2) * t + c1) * t + c0;
+
+			float d0 = x1[0];
+			float d1 = 0.5f * (x1[1] - x1[-1]);
+			float d2 = x1[-1] - 2.5f * x1[0] + 2.0f * x1[1] - 0.5f * x1[2];
+			float d3 = 0.5f * (x1[2] - x1[-1]) + 1.5f * (x1[0] - x1[1]);
+			dst[1] = ((d3 * t + d2) * t + d1) * t + d0;
+			dst += 2;
+			made++;
+			pos = next_pos(++steps);
+		}
+		m_steps = steps;
+		m_position = pos;
+	} else if (m_kind == resampler_kind::linear && channels == 2) {
+		const float* p0 = m_planes[0].data();
+		const float* p1 = m_planes[1].data();
+		int64_t steps = m_steps;
+		double pos = m_position;
+		while (pos < limit && made < expected) {
+			auto n = ptrdiff_t(pos);
+			auto t = float(pos - double(n));
+			dst[0] = p0[n] + t * (p0[n + 1] - p0[n]);
+			dst[1] = p1[n] + t * (p1[n + 1] - p1[n]);
+			dst += 2;
+			made++;
+			pos = next_pos(++steps);
+		}
+		m_steps = steps;
+		m_position = pos;
+	} else if (m_kind == resampler_kind::nearest && channels == 2) {
+		const float* p0 = m_planes[0].data();
+		const float* p1 = m_planes[1].data();
+		int64_t steps = m_steps;
+		double pos = m_position;
+		while (pos < limit && made < expected) {
+			auto i = ptrdiff_t(pos + 0.5);
+			dst[0] = p0[i];
+			dst[1] = p1[i];
+			dst += 2;
+			made++;
+			pos = next_pos(++steps);
+		}
+		m_steps = steps;
+		m_position = pos;
+	} else {
+		while (m_position < limit && made < expected) {
+			output_frame(dst + made * channels, f, half);
+			made++;
+		}
 	}
 	out.resize(at + made * channels);
 }
@@ -313,6 +473,14 @@ void resampler::build_bank(double cutoff, int half) {
 	for (int p = 0; p <= bank_phases; p++) {
 		sinc_weights(double(p) / bank_phases, cutoff, half, taps);
 		std::copy(m_weights.begin(), m_weights.end(), m_bank.begin() + std::ptrdiff_t(size_t(p) * padded));
+	}
+	m_bank_delta.resize(size_t(bank_phases) * padded);
+	for (size_t p = 0; p < size_t(bank_phases); p++) {
+		const float* low = m_bank.data() + p * padded;
+		const float* high = low + padded;
+		float* delta = m_bank_delta.data() + p * padded;
+		for (size_t k = 0; k < padded; k++)
+			delta[k] = high[k] - low[k];
 	}
 	m_bank_cutoff = cutoff;
 }

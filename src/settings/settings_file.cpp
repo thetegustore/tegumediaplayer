@@ -54,6 +54,13 @@ constexpr enum_name<upmix_mode> upmix_names[] = {
 	{upmix_mode::matrix, "matrix"},
 };
 
+constexpr enum_name<crossfeed_level> crossfeed_names[] = {
+	{crossfeed_level::off, "off"},
+	{crossfeed_level::standard, "default"},
+	{crossfeed_level::cmoy, "cmoy"},
+	{crossfeed_level::jmeier, "jmeier"},
+};
+
 void read_in_range(const json* parent, const char* key, int_range range, int& out) {
 	read_integer(parent, key, out);
 	out = std::clamp(out, range.min, range.max);
@@ -151,6 +158,11 @@ settings settings_file::load() {
 	read_crossover(audio, "subwoofer_crossover", v.conversion.subwoofer_crossover);
 	read_in_range(audio, "balance", balance_range, v.conversion.balance);
 	read_bool(audio, "mono", v.conversion.mono);
+	read_bool(audio, "headphone_virtualization", v.conversion.headphone_virtualization);
+	std::string hrtf_path;
+	read_string(audio, "hrtf_path", hrtf_path);
+	v.conversion.hrtf_path = from_utf8(hrtf_path);
+	read_enum(audio, "crossfeed", crossfeed_names, v.conversion.crossfeed);
 	read_strings(audio, "languages", v.audio_languages);
 
 	// Remembered handlers map extensions to handler IDs, and entries of other types are left out
@@ -238,6 +250,9 @@ bool settings_file::save(const settings& v) {
 	audio["subwoofer_crossover"] = crossover_value(v.conversion.subwoofer_crossover);
 	audio["balance"] = v.conversion.balance;
 	audio["mono"] = v.conversion.mono;
+	audio["headphone_virtualization"] = v.conversion.headphone_virtualization;
+	audio["hrtf_path"] = to_utf8(v.conversion.hrtf_path);
+	audio["crossfeed"] = name_of(crossfeed_names, v.conversion.crossfeed);
 	audio["languages"] = v.audio_languages;
 
 	json& plugins = object_at(document, "plugins");

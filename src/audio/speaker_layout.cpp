@@ -3,6 +3,8 @@
 #include <tegu/layouts.h>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace tegu {
 
@@ -114,6 +116,28 @@ speaker_layout layout_of_name(std::string_view name) {
 	return {};
 }
 
+std::string describe_ambisonic(const ambisonic_format& ambisonic) {
+	if (!ambisonic.active())
+		return {};
+	auto ordinal = [](int n) -> std::string {
+		switch (n) {
+		case 1: return "1st";
+		case 2: return "2nd";
+		case 3: return "3rd";
+		default: return std::to_string(n) + "th";
+		}
+	};
+	std::string_view ordering = ambisonic.ordering == TEGU_AMBISONIC_ORDER_ACN ? "ACN"
+		: ambisonic.ordering == TEGU_AMBISONIC_ORDER_FUMA ? "FuMa" : "unknown";
+	std::string_view norm = ambisonic.normalization == TEGU_AMBISONIC_NORM_SN3D ? "SN3D"
+		: ambisonic.normalization == TEGU_AMBISONIC_NORM_N3D ? "N3D"
+		: ambisonic.normalization == TEGU_AMBISONIC_NORM_FUMA ? "FuMa" : "unknown";
+	std::string text = ordinal(ambisonic.order) + " order ambisonics (" + std::string(ordering) + ", " + std::string(norm) + ")";
+	if (ambisonic.extra_stereo)
+		text += " + stereo";
+	return text;
+}
+
 std::string describe_layout(std::span<const tegu_speaker> speakers) {
 	std::string_view name = layout_name(speakers);
 	if (!name.empty())
@@ -137,6 +161,70 @@ std::string_view speaker_short_name(tegu_speaker speaker) {
 
 bool has_position(tegu_speaker speaker) {
 	return speaker != TEGU_SPEAKER_UNKNOWN;
+}
+
+bool is_lfe(tegu_speaker speaker) {
+	return speaker == TEGU_SPEAKER_LOW_FREQUENCY || speaker == TEGU_SPEAKER_LOW_FREQUENCY_2;
+}
+
+double angle_between(const direction& a, const direction& b) {
+	constexpr double to_radians = std::numbers::pi / 180;
+	double a_az = a.azimuth_deg * to_radians, a_el = a.elevation_deg * to_radians;
+	double b_az = b.azimuth_deg * to_radians, b_el = b.elevation_deg * to_radians;
+	double cosine = std::sin(a_el) * std::sin(b_el) + std::cos(a_el) * std::cos(b_el) * std::cos(a_az - b_az);
+	return std::acos(std::clamp(cosine, -1.0, 1.0)) / to_radians;
+}
+
+std::optional<direction> speaker_direction(tegu_speaker speaker) {
+	switch (speaker) {
+	case TEGU_SPEAKER_FRONT_LEFT:
+	case TEGU_SPEAKER_DOWNMIX_LEFT:           return direction{30.0f, 0.0f};
+	case TEGU_SPEAKER_FRONT_RIGHT:
+	case TEGU_SPEAKER_DOWNMIX_RIGHT:          return direction{-30.0f, 0.0f};
+	case TEGU_SPEAKER_FRONT_CENTER:           return direction{0.0f, 0.0f};
+	case TEGU_SPEAKER_FRONT_LEFT_OF_CENTER:   return direction{15.0f, 0.0f};
+	case TEGU_SPEAKER_FRONT_RIGHT_OF_CENTER:  return direction{-15.0f, 0.0f};
+	case TEGU_SPEAKER_WIDE_LEFT:              return direction{60.0f, 0.0f};
+	case TEGU_SPEAKER_WIDE_RIGHT:             return direction{-60.0f, 0.0f};
+	case TEGU_SPEAKER_SIDE_LEFT:
+	case TEGU_SPEAKER_SIDE_SURROUND_LEFT:
+	case TEGU_SPEAKER_SURROUND_DIRECT_LEFT:   return direction{90.0f, 0.0f};
+	case TEGU_SPEAKER_SIDE_RIGHT:
+	case TEGU_SPEAKER_SIDE_SURROUND_RIGHT:
+	case TEGU_SPEAKER_SURROUND_DIRECT_RIGHT:  return direction{-90.0f, 0.0f};
+	case TEGU_SPEAKER_BACK_LEFT:              return direction{135.0f, 0.0f};
+	case TEGU_SPEAKER_BACK_RIGHT:             return direction{-135.0f, 0.0f};
+	case TEGU_SPEAKER_BACK_CENTER:            return direction{180.0f, 0.0f};
+	case TEGU_SPEAKER_TOP_CENTER:             return direction{0.0f, 90.0f};
+	case TEGU_SPEAKER_TOP_FRONT_LEFT:         return direction{45.0f, 35.0f};
+	case TEGU_SPEAKER_TOP_FRONT_CENTER:       return direction{0.0f, 35.0f};
+	case TEGU_SPEAKER_TOP_FRONT_RIGHT:        return direction{-45.0f, 35.0f};
+	case TEGU_SPEAKER_TOP_SIDE_LEFT:
+	case TEGU_SPEAKER_TOP_SURROUND_LEFT:      return direction{90.0f, 45.0f};
+	case TEGU_SPEAKER_TOP_SIDE_RIGHT:
+	case TEGU_SPEAKER_TOP_SURROUND_RIGHT:     return direction{-90.0f, 45.0f};
+	case TEGU_SPEAKER_TOP_BACK_LEFT:          return direction{135.0f, 35.0f};
+	case TEGU_SPEAKER_TOP_BACK_CENTER:        return direction{180.0f, 35.0f};
+	case TEGU_SPEAKER_TOP_BACK_RIGHT:         return direction{-135.0f, 35.0f};
+	case TEGU_SPEAKER_BOTTOM_FRONT_CENTER:    return direction{0.0f, -30.0f};
+	case TEGU_SPEAKER_BOTTOM_FRONT_LEFT:      return direction{30.0f, -30.0f};
+	case TEGU_SPEAKER_BOTTOM_FRONT_RIGHT:     return direction{-30.0f, -30.0f};
+	case TEGU_SPEAKER_LOW_FREQUENCY:
+	case TEGU_SPEAKER_LOW_FREQUENCY_2:
+	case TEGU_SPEAKER_BINAURAL_LEFT:
+	case TEGU_SPEAKER_BINAURAL_RIGHT:
+	case TEGU_SPEAKER_UNKNOWN:
+		return std::nullopt;
+	}
+	return std::nullopt;
+}
+
+bool is_binaural_layout(std::span<const tegu_speaker> speakers) {
+	for (tegu_speaker speaker : speakers) {
+		if (speaker == TEGU_SPEAKER_BINAURAL_LEFT || speaker == TEGU_SPEAKER_BINAURAL_RIGHT)
+			return true;
+	}
+	return false;
 }
 
 int speaker_side(tegu_speaker speaker) {
@@ -184,26 +272,52 @@ speaker_layout resolve_output_speakers(std::span<const tegu_speaker> reported, s
 		return speaker_layout(reported.begin(), reported.end());
 	if (chosen.size() == reported.size())
 		return chosen;
-	if (chosen.size() < reported.size()) {
-		// When every chosen speaker exists on the reported device, put each on its reported channel
-		// and leave the remaining device channels silent. Otherwise place them from channel 0 on.
-		speaker_layout mapped(reported.size(), TEGU_SPEAKER_UNKNOWN);
-		bool all_found = true;
-		for (tegu_speaker s : chosen) {
-			auto it = std::ranges::find(reported, s);
-			if (it == reported.end()) {
-				all_found = false;
-				break;
-			}
-			mapped[size_t(it - reported.begin())] = s;
+	if (chosen.size() > reported.size())
+		return speaker_layout(reported.begin(), reported.end());
+
+	// Speakers the device has keep their channels
+	speaker_layout mapped(reported.size(), TEGU_SPEAKER_UNKNOWN);
+	std::vector<bool> taken(reported.size(), false);
+	std::vector<tegu_speaker> left_over;
+	for (tegu_speaker s : chosen) {
+		auto it = std::ranges::find(reported, s);
+		if (it == reported.end()) {
+			left_over.push_back(s);
+			continue;
 		}
-		if (all_found)
-			return mapped;
-		chosen.resize(reported.size(), TEGU_SPEAKER_UNKNOWN);
-		return chosen;
+		size_t c = size_t(it - reported.begin());
+		mapped[c] = s;
+		taken[c] = true;
 	}
-	chosen.resize(reported.size());
-	return chosen;
+
+	// The others go to the free channel whose speaker is nearest in direction. Failing that, they go
+	// to the first free channel of unknown position, and are left out when there is none.
+	for (tegu_speaker s : left_over) {
+		std::optional<direction> dir = speaker_direction(s);
+		size_t best = reported.size();
+		double best_angle = 0;
+		for (size_t c = 0; c < reported.size() && dir; c++) {
+			std::optional<direction> there = speaker_direction(reported[c]);
+			if (taken[c] || !there)
+				continue;
+			double angle = angle_between(*dir, *there);
+			if (best == reported.size() || angle < best_angle) {
+				best = c;
+				best_angle = angle;
+			}
+		}
+		if (best == reported.size()) {
+			for (size_t c = 0; c < reported.size() && best == reported.size(); c++) {
+				if (!taken[c] && !has_position(reported[c]))
+					best = c;
+			}
+		}
+		if (best == reported.size())
+			continue;
+		mapped[best] = s;
+		taken[best] = true;
+	}
+	return mapped;
 }
 
 }

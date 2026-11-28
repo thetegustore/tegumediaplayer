@@ -80,6 +80,34 @@ void dark_draws_the_text_of_checkboxes() {
 	CHECK(!handled);
 }
 
+// The checkbox is drawn offscreen and lands on the target whole: its background past the text is the
+// dark face, and the text puts pixels of the text color on it
+void a_dark_checkbox_lands_on_the_target() {
+	fixture f;
+	f.theme.apply(f.window, true);
+	const palette& dark = f.theme.colors();
+	HDC screen = GetDC(nullptr);
+	HBITMAP target = CreateCompatibleBitmap(screen, 100, 20);
+	ReleaseDC(nullptr, screen);
+	HGDIOBJ old = SelectObject(f.dc, target);
+	RECT all = {0, 0, 100, 20};
+	FillRect(f.dc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+
+	bool handled = false;
+	f.custom_draw(f.check, CDDS_PREPAINT, handled);
+	CHECK(handled);
+	CHECK(GetPixel(f.dc, 99, 0) == dark.face && GetPixel(f.dc, 99, 19) == dark.face);
+	bool has_text = false;
+	for (int x = 0; x < 100 && !has_text; x++) {
+		for (int y = 0; y < 20 && !has_text; y++)
+			has_text = GetPixel(f.dc, x, y) == dark.text;
+	}
+	CHECK(has_text);
+
+	SelectObject(f.dc, old);
+	DeleteObject(target);
+}
+
 void light_leaves_drawing_to_windows() {
 	fixture f;
 	f.theme.apply(f.window, true);
@@ -112,6 +140,7 @@ int main() {
 	const test::test_case tests[] = {
 		{"dark_colors_text_and_backgrounds", dark_colors_text_and_backgrounds},
 		{"dark_draws_the_text_of_checkboxes", dark_draws_the_text_of_checkboxes},
+		{"a_dark_checkbox_lands_on_the_target", a_dark_checkbox_lands_on_the_target},
 		{"light_leaves_drawing_to_windows", light_leaves_drawing_to_windows},
 		{"other_messages_are_left_alone", other_messages_are_left_alone},
 	};

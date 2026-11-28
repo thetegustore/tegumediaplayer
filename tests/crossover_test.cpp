@@ -1,5 +1,6 @@
 // Fourth-order Linkwitz-Riley crossover and subwoofer bass management
 
+#include "audio/channel_mix.hpp"
 #include "audio/crossover.hpp"
 
 #include <tegu/layouts.h>
@@ -7,6 +8,7 @@
 #include "support/check.hpp"
 #include "support/run.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -120,6 +122,60 @@ void bass_management_moves_lows_to_lfe_and_keeps_highs_on_mains() {
 	CHECK(std::fabs(lfe_rms / unit_rms - 1.5) < 0.01);
 }
 
+// A main speaker's high band and the bass it sends to the LFE add up to the input's level at every
+// frequency, so a subwoofer next to the speaker hears no dip at the crossover
+void bass_management_sums_flat_across_frequency() {
+	constexpr int rate = 48000;
+	for (double cutoff : {40.0, 80.0, 200.0}) {
+		for (double freq : {20.0, 40.0, 60.0, 80.0, 120.0, 200.0, 400.0, 1000.0, 5000.0, 12000.0}) {
+			subwoofer_crossover xover(surround_5_1, rate, cutoff);
+			int total = rate;
+			int settle = rate / 2;
+			std::vector<float> buf(size_t(total) * 6, 0.0f);
+			double w = 2.0 * std::numbers::pi * freq / rate;
+			for (int n = 0; n < total; n++)
+				buf[size_t(n) * 6 + 0] = float(std::sin(w * n));
+			xover.process(buf.data(), size_t(total));
+			double sum_sq = 0, in_sq = 0;
+			for (int n = settle; n < total; n++) {
+				double s = double(buf[size_t(n) * 6 + 0]) + double(buf[size_t(n) * 6 + 3]);
+				sum_sq += s * s;
+				in_sq += std::sin(w * n) * std::sin(w * n);
+			}
+			double gain = std::sqrt(sum_sq / in_sq);
+			CHECK(std::fabs(gain - 1.0) < 1e-3);
+			if (std::fabs(gain - 1.0) >= 1e-3)
+				std::fprintf(stderr, "  fc=%g at %g Hz: sum=%g\n", cutoff, freq, gain);
+		}
+	}
+}
+
+// With prevent clipping, full-scale bass on every speaker still fits the LFE after the crossover adds
+// the mains' bass to it
+void prevent_clipping_leaves_room_for_the_redirected_bass() {
+	constexpr int rate = 48000;
+	subwoofer_crossover xover(surround_5_1, rate, 80.0);
+	mix_options options;
+	options.prevent_clipping = true;
+	options.bass_to_lfe = xover.active();
+	channel_mix mix(surround_5_1, surround_5_1, options, rate);
+
+	int total = rate;
+	std::vector<float> in(size_t(total) * 6), out(size_t(total) * 6);
+	double w = 2.0 * std::numbers::pi * 30.0 / rate;
+	for (int n = 0; n < total; n++) {
+		for (size_t c = 0; c < 6; c++)
+			in[size_t(n) * 6 + c] = float(std::sin(w * n));
+	}
+	mix.apply(in.data(), size_t(total), out.data());
+	xover.process(out.data(), size_t(total));
+	float peak = 0;
+	for (int n = rate / 2; n < total; n++)
+		peak = std::max(peak, std::fabs(out[size_t(n) * 6 + 3]));
+	CHECK(peak <= 1.0f);
+	CHECK(peak > 0.9f);
+}
+
 void crossover_without_lfe_or_when_off_does_nothing() {
 	subwoofer_crossover no_lfe(stereo, 48000, 80.0);
 	CHECK(!no_lfe.active());
@@ -138,6 +194,8 @@ int main() {
 	const test::test_case tests[] = {
 		{"lr4_is_minus_6_db_at_cutoff_and_sums_flat", lr4_is_minus_6_db_at_cutoff_and_sums_flat},
 		{"bass_management_moves_lows_to_lfe_and_keeps_highs_on_mains", bass_management_moves_lows_to_lfe_and_keeps_highs_on_mains},
+		{"bass_management_sums_flat_across_frequency", bass_management_sums_flat_across_frequency},
+		{"prevent_clipping_leaves_room_for_the_redirected_bass", prevent_clipping_leaves_room_for_the_redirected_bass},
 		{"crossover_without_lfe_or_when_off_does_nothing", crossover_without_lfe_or_when_off_does_nothing},
 	};
 	return test::run_tests(tests);

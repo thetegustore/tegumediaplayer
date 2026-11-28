@@ -347,7 +347,15 @@ void matrix_upmix_recovers_center_and_delayed_bandlimited_surround() {
 		CHECK(std::ranges::all_of(after_reset, [](float v) { return v == 0.0f; }));
 	}
 
-	// Band-limiting (100 Hz - 7 kHz) attenuates out-of-band surround content (30 Hz and 15 kHz)
+	// The surround band is 100 Hz to 7 kHz between -3 dB corners. Each corner is a second-order
+	// Butterworth section made by the bilinear transform, so its gain at f is the analog prototype's at
+	// the warped frequency fc * tan(pi f / rate) / tan(pi fc / rate).
+	auto band_gain = [&](double freq_hz) {
+		auto warped = [&](double fc) { return std::tan(std::numbers::pi * freq_hz / rate) / std::tan(std::numbers::pi * fc / rate); };
+		double hp = std::pow(warped(100.0), 2) / std::sqrt(1 + std::pow(warped(100.0), 4));
+		double lp = 1 / std::sqrt(1 + std::pow(warped(7000.0), 4));
+		return hp * lp;
+	};
 	auto surround_gain_at = [&](double freq_hz) {
 		channel_mix mix(stereo, surround_4_0, matrix_opt, rate); // 1 surround (BC), unity passband gain
 		constexpr size_t frames = 24000;
@@ -365,9 +373,43 @@ void matrix_upmix_recovers_center_and_delayed_bandlimited_surround() {
 			bc_sq += double(out[n * 4 + 3]) * out[n * 4 + 3];
 		return std::sqrt(bc_sq / (frames - settle)) / std::sqrt(0.5);
 	};
-	CHECK(std::fabs(surround_gain_at(1000.0) - 1.0) < 0.02);
-	CHECK(surround_gain_at(30.0) < 0.15);
-	CHECK(surround_gain_at(15000.0) < 0.25);
+	for (double freq : {30.0, 100.0, 1000.0, 7000.0, 15000.0}) {
+		double gain = surround_gain_at(freq);
+		CHECK(std::fabs(gain / band_gain(freq) - 1) < 0.01);
+		if (std::fabs(gain / band_gain(freq) - 1) >= 0.01)
+			std::fprintf(stderr, "  surround at %g Hz: %g, expected %g\n", freq, gain, band_gain(freq));
+	}
+}
+
+// Four sources through the passive encoder, Lt = L + r C + r S and Rt = R + r C - r S, come out of
+// the passive decoder as L' = Lt, R' = Rt and C' = r (Lt + Rt)
+void matrix_upmix_decodes_the_passive_equations() {
+	constexpr int rate = 48000;
+	constexpr size_t frames = 4800;
+	mix_options matrix_opt;
+	matrix_opt.upmix = upmix_mode::matrix;
+	channel_mix mix(stereo, surround_5_1, matrix_opt, rate);
+
+	auto tone = [&](double hz, size_t n) { return std::sin(2.0 * std::numbers::pi * hz * double(n) / rate); };
+	std::vector<float> in(frames * 2), out(frames * 6);
+	std::vector<double> lt(frames), rt(frames);
+	for (size_t n = 0; n < frames; n++) {
+		double l = 0.3 * tone(500, n), right = 0.25 * tone(700, n), c = 0.2 * tone(900, n), s = 0.15 * tone(1100, n);
+		lt[n] = l + r * c + r * s;
+		rt[n] = right + r * c - r * s;
+		in[n * 2] = float(lt[n]);
+		in[n * 2 + 1] = float(rt[n]);
+	}
+	mix.apply(in.data(), frames, out.data());
+
+	double worst = 0;
+	for (size_t n = 0; n < frames; n++) {
+		worst = std::max(worst, std::fabs(out[n * 6 + 0] - lt[n]));
+		worst = std::max(worst, std::fabs(out[n * 6 + 1] - rt[n]));
+		worst = std::max(worst, std::fabs(out[n * 6 + 2] - r * (lt[n] + rt[n])));
+		worst = std::max(worst, std::fabs(double(out[n * 6 + 3])));
+	}
+	CHECK(worst < 1e-6);
 }
 
 void balance_and_mono_give_expected_gains() {
@@ -426,6 +468,7 @@ int main() {
 		{"prevent_clipping_keeps_every_row_sum_at_most_one", prevent_clipping_keeps_every_row_sum_at_most_one},
 		{"upmix_off_by_default_and_copy_places_front_channels", upmix_off_by_default_and_copy_places_front_channels},
 		{"matrix_upmix_recovers_center_and_delayed_bandlimited_surround", matrix_upmix_recovers_center_and_delayed_bandlimited_surround},
+		{"matrix_upmix_decodes_the_passive_equations", matrix_upmix_decodes_the_passive_equations},
 		{"balance_and_mono_give_expected_gains", balance_and_mono_give_expected_gains},
 	};
 	return test::run_tests(tests);

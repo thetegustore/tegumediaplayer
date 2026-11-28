@@ -31,7 +31,7 @@ constexpr int button_height = 26;
 
 // What the license box shows for the library
 std::wstring license_page(HINSTANCE instance, const third_party_library& library) {
-	std::wstring text = library.name + L" " + library.version + L"\r\n" + library.license + L"\r\n\r\n";
+	std::wstring text = library.name + (library.version.empty() ? L"" : L" " + library.version) + L"\r\n" + library.license + L"\r\n\r\n";
 	return text + with_crlf(resource_text(instance, library.license_resource));
 }
 

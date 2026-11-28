@@ -12,6 +12,7 @@
 #include <windows.h>
 #include <mmreg.h>
 
+#include <cmath>
 #include <cstdio>
 
 using namespace tegu;
@@ -121,8 +122,28 @@ void speaker_sides_and_output_layout_override() {
 	speaker_layout side_51_on_71 = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_FRONT_CENTER, TEGU_SPEAKER_LOW_FREQUENCY, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_SIDE_LEFT, TEGU_SPEAKER_SIDE_RIGHT};
 	CHECK(resolve_output_speakers(layouts::surround_7_1, "5.1(side)") == side_51_on_71);
 
-	// More channels than the device keeps the device's channel count
+	// A speaker the device lacks goes to the free channel nearest to it: quad's back pair on the side
+	// speakers of 5.1(side), and back center between the back pair of 7.1, to the one found first
+	speaker_layout quad_on_side_51 = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_BACK_LEFT, TEGU_SPEAKER_BACK_RIGHT};
+	CHECK(resolve_output_speakers(layouts::surround_5_1_side, "quad") == quad_on_side_51);
+	speaker_layout surround_on_71 = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_FRONT_CENTER, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_BACK_CENTER, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN};
+	CHECK(resolve_output_speakers(layouts::surround_7_1, "4.0") == surround_on_71);
+
+	// On a device of unknown positions, the speakers it lacks take the free channels in order
+	const tegu_speaker unknown_4[] = {TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN};
+	speaker_layout stereo_on_unknown = {TEGU_SPEAKER_FRONT_LEFT, TEGU_SPEAKER_FRONT_RIGHT, TEGU_SPEAKER_UNKNOWN, TEGU_SPEAKER_UNKNOWN};
+	CHECK(resolve_output_speakers(unknown_4, "stereo") == stereo_on_unknown);
+
+	// A layout with more channels than the device has is ignored
 	CHECK(resolve_output_speakers(layouts::stereo, "5.1") == speaker_layout(layouts::stereo.begin(), layouts::stereo.end()));
+	CHECK(resolve_output_speakers(layouts::quad, "5.1(side)") == speaker_layout(layouts::quad.begin(), layouts::quad.end()));
+}
+
+void the_angle_between_directions_runs_along_the_sphere() {
+	CHECK(std::fabs(angle_between({30, 0}, {-30, 0}) - 60) < 1e-9);
+	CHECK(std::fabs(angle_between({170, 0}, {-170, 0}) - 20) < 1e-9);
+	CHECK(std::fabs(angle_between({0, 90}, {123, 0}) - 90) < 1e-9);
+	CHECK(std::fabs(angle_between({0, 0}, {180, 0}) - 180) < 1e-9);
 }
 
 }
@@ -136,6 +157,7 @@ int main() {
 		{"a_name_gives_its_layout", a_name_gives_its_layout},
 		{"a_mask_out_of_order_or_past_its_bits_is_none", a_mask_out_of_order_or_past_its_bits_is_none},
 		{"speaker_sides_and_output_layout_override", speaker_sides_and_output_layout_override},
+		{"the_angle_between_directions_runs_along_the_sphere", the_angle_between_directions_runs_along_the_sphere},
 	};
 	return test::run_tests(tests);
 }
