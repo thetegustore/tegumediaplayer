@@ -33,6 +33,12 @@ size_t convolver_latency(const audio_output_state& a) {
 	return 0;
 }
 
+// Seconds of the media the time stretch holds back, which it takes at the device's rate before the
+// speed applies
+double stretch_latency(const audio_output_state& a) {
+	return a.stretch ? a.stretch->latency() / a.out.sample_rate : 0;
+}
+
 // Mixes stereo binaural samples into the device's buffer and the visualizers' stereo buffer
 void mix_binaural(audio_output_state& a) {
 	size_t frames = a.binaural.size() / 2;
@@ -71,9 +77,15 @@ void mix_resampled(audio_output_state& a, int in_channels) {
 // from where they stood. Returns whether any samples came out.
 bool flush_resampler(audio_output_state& a) {
 	int channels = a.resample->channels();
-	double pts = a.next_pts - a.resample->latency() / a.in_rate - double(convolver_latency(a)) * a.speed / a.out.sample_rate;
+	double pts = a.next_pts - a.resample->latency() / a.in_rate - stretch_latency(a) - double(convolver_latency(a)) * a.speed / a.out.sample_rate;
 	a.resampled.clear();
 	a.resample->flush(a.resampled);
+	if (a.stretch) {
+		a.stretched.clear();
+		a.stretch->process(a.resampled.data(), a.resampled.size() / size_t(channels), a.speed, a.stretched);
+		a.stretch->flush(a.stretched);
+		std::swap(a.resampled, a.stretched);
+	}
 	if (a.ambisonics || a.virtualizer) {
 		a.binaural.clear();
 		if (!a.resampled.empty()) {
@@ -183,7 +195,7 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 	// A device of other speakers, or other speaker/headphone settings, takes new mixes and filters.
 	// The samples resampled for the old device's rate start over.
 	if (a.out != fmt || a.conversion != conversion) {
-		if (a.out.sample_rate != fmt.sample_rate || a.conversion.resampler != conversion.resampler || a.conversion.zero_crossings != conversion.zero_crossings)
+		if (a.out.sample_rate != fmt.sample_rate || a.conversion.resampler != conversion.resampler || a.conversion.zero_crossings != conversion.zero_crossings || a.conversion.keep_pitch != conversion.keep_pitch)
 			a.resample.reset();
 		a.mix.reset();
 		a.tap_mix.reset();
@@ -243,6 +255,7 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 		}
 		if (!a.resample) {
 			a.resample = std::make_unique<resampler>(conversion.resampler, frame.channels, conversion.zero_crossings);
+			a.stretch = conversion.keep_pitch ? std::make_unique<time_stretch>(frame.channels, fmt.sample_rate) : nullptr;
 			a.in_rate = frame.sample_rate;
 		}
 		// Ambisonics, and surround with headphone virtualization on, play through the HRTF set, which
@@ -297,7 +310,7 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			}
 		}
 		a.speed = m_speed;
-		a.resample->set_ratio(double(frame.sample_rate) * a.speed / fmt.sample_rate);
+		a.resample->set_ratio(double(frame.sample_rate) * (a.stretch ? 1 : a.speed) / fmt.sample_rate);
 		double pts = std::isnan(q->pts) ? a.next_pts : q->pts + double(q->consumed) / frame.sample_rate;
 
 		// After an exact seek, start at the target time
@@ -316,12 +329,17 @@ bool player::refill_audio(session& s, const audio_output::format& fmt) {
 			a.drop_until = NAN;
 		}
 
-		// The next slice of the frame. Its output plays from where the resampler and convolver stood,
-		// which is the input they hold back before the slice.
+		// The next slice of the frame. Its output plays from where the resampler, the stretch and the
+		// convolver stood, which is the input they hold back before the slice.
 		int slice = std::min(remaining, std::max(1, int(std::ceil(longest_resampled * frame.sample_rate * a.speed))));
-		double output_pts = pts - a.resample->latency() / frame.sample_rate - double(convolver_latency(a)) * a.speed / fmt.sample_rate;
+		double output_pts = pts - a.resample->latency() / frame.sample_rate - stretch_latency(a) - double(convolver_latency(a)) * a.speed / fmt.sample_rate;
 		a.resampled.clear();
 		a.resample->process(frame.samples.data() + size_t(q->consumed) * size_t(frame.channels), size_t(slice), a.resampled);
+		if (a.stretch) {
+			a.stretched.clear();
+			a.stretch->process(a.resampled.data(), a.resampled.size() / size_t(frame.channels), a.speed, a.stretched);
+			std::swap(a.resampled, a.stretched);
+		}
 		q->consumed += slice;
 		a.next_pts = pts + double(slice) / frame.sample_rate;
 		if (q->consumed >= frame.frames())

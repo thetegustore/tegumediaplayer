@@ -5,6 +5,7 @@
 #include "app/options/options_pages.hpp"
 #include "app/window_text.hpp"
 #include "audio/audio_devices.hpp"
+#include "audio/channel_mix.hpp"
 #include "audio/crossfeed.hpp"
 #include "audio/crossover.hpp"
 #include "audio/hrtf.hpp"
@@ -116,14 +117,6 @@ public:
 			m_device_layouts.push_back(std::move(d.layout));
 		}
 
-		// Default (device layout) comes first (empty), followed by every named layout in the table
-		std::vector<std::wstring> layout_names = {default_layout_label(m_device_layouts[0])};
-		m_layout_ids = {""};
-		for (const layouts::named_layout& l : layouts::named) {
-			layout_names.push_back(from_utf8(l.name));
-			m_layout_ids.emplace_back(l.name);
-		}
-
 		m_rows.create(window);
 		m_rows.add_heading(ui_string(s::output_heading).data());
 		m_device = m_rows.add_choice(ui_string(s::device_label).data(), names);
@@ -133,7 +126,7 @@ public:
 		m_remember_volume = m_rows.add_check(ui_string(s::remember_volume).data());
 		m_limiter = m_rows.add_check(ui_string(s::limiter).data());
 		m_rows.add_heading(ui_string(s::speakers_heading).data());
-		m_speaker_layout = m_rows.add_choice(ui_string(s::speaker_layout_label).data(), layout_names, ui_string(s::speaker_layout_help).data());
+		m_speaker_layout = m_rows.add_choice(ui_string(s::speaker_layout_label).data(), {}, ui_string(s::speaker_layout_help).data());
 		std::vector<std::wstring> levels = level_names();
 		m_center_level = m_rows.add_choice(ui_string(s::center_level).data(), levels, ui_string(s::levels_help).data());
 		m_surround_level = m_rows.add_choice(ui_string(s::surround_level).data(), levels, ui_string(s::levels_help).data());
@@ -152,10 +145,11 @@ public:
 		m_replay_gain = m_rows.add_choice(ui_string(s::replay_gain_label).data(), choice_names(replay_gain_modes), ui_string(s::replay_gain_help).data());
 		m_preamp = m_rows.add_number(ui_string(s::preamp_label).data(), replay_gain_range, ui_string(s::decibels_unit).data(), ui_string(s::preamp_help).data());
 		m_untagged_gain = m_rows.add_number(ui_string(s::untagged_gain_label).data(), replay_gain_range, ui_string(s::decibels_unit).data(), ui_string(s::untagged_gain_help).data());
-		m_replay_gain_clipping = m_rows.add_check(ui_string(s::prevent_clipping).data(), ui_string(s::replay_gain_clipping_help).data());
+		m_replay_gain_clipping = m_rows.add_check(ui_string(s::limit_to_peak).data(), ui_string(s::replay_gain_clipping_help).data());
 		m_rows.add_heading(ui_string(s::speed_heading).data());
 		m_resampler = m_rows.add_choice(ui_string(s::resampler_label).data(), choice_names(resamplers), ui_string(s::resampler_help).data());
 		m_filter_length = m_rows.add_number(ui_string(s::filter_length_label).data(), filter_length_range, ui_string(s::zero_crossings_unit).data());
+		m_keep_pitch = m_rows.add_check(ui_string(s::keep_pitch).data(), ui_string(s::keep_pitch_help).data());
 		m_rows.add_heading(ui_string(s::languages_heading).data());
 		m_languages = m_rows.add_text(ui_string(s::languages_label).data(), ui_string(s::languages_help).data());
 	}
@@ -165,7 +159,13 @@ public:
 
 	bool command(HWND control, UINT code) override {
 		if (control == m_device && code == CBN_SELCHANGE) {
-			update_default_layout_label();
+			fill_layouts(selected_layout());
+			enable_rows();
+			return true;
+		}
+		bool choice = control == m_speaker_layout || control == m_resampler || control == m_replay_gain;
+		if ((choice && code == CBN_SELCHANGE) || (control == m_mono && code == BN_CLICKED)) {
+			enable_rows();
 			return true;
 		}
 		if (control == m_hrtf_browse && code == BN_CLICKED) {
@@ -185,23 +185,22 @@ public:
 	}
 
 	void load(const settings& values) override {
-		// A device that isn't plugged in keeps its place in the list, so OK doesn't lose it
+		// A device that isn't plugged in keeps its place in the list, so OK doesn't lose it. Its layout
+		// is unknown until it is.
 		auto it = std::find(m_device_ids.begin(), m_device_ids.end(), values.audio_device);
 		if (it == m_device_ids.end()) {
 			SendMessageW(m_device, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(ui_string(str::audio_page::device_not_connected).data()));
 			it = m_device_ids.insert(m_device_ids.end(), values.audio_device);
-			m_device_layouts.push_back(m_device_layouts[0]);
+			m_device_layouts.emplace_back();
 		}
 		select(m_device, int(it - m_device_ids.begin()));
-		update_default_layout_label();
+		fill_layouts(values.conversion.speaker_layout);
 
 		set_number(m_buffer, values.audio_buffer);
 		set_number(m_volume_step, values.volume_step);
 		set_checked(m_remember_volume, values.remember_volume);
 		set_checked(m_limiter, values.limiter);
 
-		auto layout_it = std::find(m_layout_ids.begin(), m_layout_ids.end(), values.conversion.speaker_layout);
-		select(m_speaker_layout, layout_it != m_layout_ids.end() ? int(layout_it - m_layout_ids.begin()) : 0);
 		select_level(m_center_level, values.conversion.levels.center);
 		select_level(m_surround_level, values.conversion.levels.surround);
 		select_level(m_height_level, values.conversion.levels.height);
@@ -223,6 +222,8 @@ public:
 
 		select_value(m_resampler, resamplers, values.conversion.resampler);
 		set_number(m_filter_length, values.conversion.zero_crossings);
+		set_checked(m_keep_pitch, values.conversion.keep_pitch);
+		enable_rows();
 
 		std::wstring languages;
 		for (const std::string& language : values.audio_languages)
@@ -238,8 +239,7 @@ public:
 		values.remember_volume = checked(m_remember_volume);
 		values.limiter = checked(m_limiter);
 
-		int layout_index = selected(m_speaker_layout);
-		values.conversion.speaker_layout = layout_index >= 0 && size_t(layout_index) < m_layout_ids.size() ? m_layout_ids[size_t(layout_index)] : "";
+		values.conversion.speaker_layout = selected_layout();
 		values.conversion.levels.center = selected_level(m_center_level);
 		values.conversion.levels.surround = selected_level(m_surround_level);
 		values.conversion.levels.height = selected_level(m_height_level);
@@ -261,6 +261,7 @@ public:
 
 		values.conversion.resampler = selected_value(m_resampler, resamplers);
 		values.conversion.zero_crossings = number(m_filter_length);
+		values.conversion.keep_pitch = checked(m_keep_pitch);
 
 		// Commas and spaces separate the languages
 		values.audio_languages.clear();
@@ -282,15 +283,60 @@ private:
 		return layout.empty() ? std::wstring(ui_string(s::speaker_layout_default_unknown)) : format_ui_string(s::speaker_layout_default, from_utf8(layout));
 	}
 
-	void update_default_layout_label() {
+	// The name of the layout Windows reports for the device the list shows, or empty when it reports
+	// none
+	std::string_view device_layout_name() const {
 		int device = selected(m_device);
-		std::string_view layout = device >= 0 && size_t(device) < m_device_layouts.size() ? m_device_layouts[size_t(device)] : std::string_view();
-		int current = selected(m_speaker_layout);
-		SendMessageW(m_speaker_layout, CB_DELETESTRING, 0, 0);
-		std::wstring label = default_layout_label(layout);
-		SendMessageW(m_speaker_layout, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-		if (current >= 0)
-			select(m_speaker_layout, current);
+		return device >= 0 && size_t(device) < m_device_layouts.size() ? std::string_view(m_device_layouts[size_t(device)]) : std::string_view();
+	}
+
+	// Default, named after the device's layout, then each named layout with no more channels than the
+	// device has, as one with more is ignored. The layout to keep stays chosen when the list has it.
+	void fill_layouts(std::string_view keep) {
+		std::string_view device = device_layout_name();
+		size_t channels = layout_of_name(device).size(); // 0 when Windows reports no layout
+		SendMessageW(m_speaker_layout, CB_RESETCONTENT, 0, 0);
+		std::wstring label = default_layout_label(device);
+		SendMessageW(m_speaker_layout, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+		m_layout_ids = {""};
+		for (const layouts::named_layout& l : layouts::named) {
+			if (channels != 0 && l.speakers.size() > channels)
+				continue;
+			std::wstring name = from_utf8(l.name);
+			SendMessageW(m_speaker_layout, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+			m_layout_ids.emplace_back(l.name);
+		}
+		auto it = std::find(m_layout_ids.begin(), m_layout_ids.end(), keep);
+		select(m_speaker_layout, it != m_layout_ids.end() ? int(it - m_layout_ids.begin()) : 0);
+	}
+
+	std::string selected_layout() const {
+		int index = selected(m_speaker_layout);
+		return index >= 0 && size_t(index) < m_layout_ids.size() ? m_layout_ids[size_t(index)] : std::string();
+	}
+
+	// Grays out each option that the other options leave without effect. While neither the chosen
+	// layout nor the device names the speakers, the options that depend on them stay on.
+	void enable_rows() {
+		speaker_layout speakers = layout_of_name(selected_layout());
+		if (speakers.empty())
+			speakers = layout_of_name(device_layout_name());
+		bool known = !speakers.empty();
+		bool mono = checked(m_mono);
+		levels_in_use levels = known ? downmix_levels_in_use(speakers, mono) : levels_in_use{true, true, true, true};
+		m_rows.enable(m_center_level, levels.center);
+		m_rows.enable(m_surround_level, levels.surround);
+		m_rows.enable(m_height_level, levels.height);
+		m_rows.enable(m_lfe_level, levels.lfe);
+		m_rows.enable(m_upmix, !known ? !mono : effective_upmix(layouts::stereo, speakers, upmix_mode::copy, mono) != upmix_mode::off);
+		m_rows.enable(m_crossover, !known || subwoofer_crossover(speakers, 48000, min_crossover_hz).active());
+
+		m_rows.enable(m_filter_length, selected_value(m_resampler, resamplers) == resampler_kind::sinc);
+
+		bool replay_gain = selected_value(m_replay_gain, replay_gain_modes) != replay_gain_mode::off;
+		m_rows.enable(m_preamp, replay_gain);
+		m_rows.enable(m_untagged_gain, replay_gain);
+		m_rows.enable(m_replay_gain_clipping, replay_gain);
 	}
 
 	HWND m_window = nullptr;
@@ -323,6 +369,7 @@ private:
 	HWND m_replay_gain_clipping = nullptr;
 	HWND m_resampler = nullptr;
 	HWND m_filter_length = nullptr;
+	HWND m_keep_pitch = nullptr;
 	HWND m_languages = nullptr;
 };
 

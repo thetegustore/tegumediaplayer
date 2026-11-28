@@ -1,11 +1,11 @@
 #include "audio/hrtf.hpp"
 
+#include "audio/real_fft.hpp"
 #include "audio/resampler.hpp"
 #include "resource.h"
 #include "util/file_bytes.hpp"
 
 #include <mysofa.h>
-#include <pffft/pffft.h>
 #include <windows.h>
 
 #include <algorithm>
@@ -25,9 +25,6 @@ constexpr double max_boost = 10; // 20 dB
 
 // Width of the smoothing of the average power spectrum, in octaves
 constexpr double smoothing_octaves = 1.0 / 3;
-
-// pffft takes buffers aligned to 16 bytes, which operator new gives
-static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ >= 16);
 
 std::string mysofa_error_message(int err) {
 	switch (err) {
@@ -72,30 +69,6 @@ std::vector<float> apply_delay(std::span<const float> ir, double delay_samples) 
 	}
 	return out;
 }
-
-// Real FFTs of one size, with spectra in pffft's ordered layout: bin 0 and the Nyquist bin first,
-// then the real and imaginary parts of each bin in between
-class real_fft {
-public:
-	explicit real_fft(size_t size) : m_size(size), m_setup(pffft_new_setup(int(size), PFFFT_REAL)), m_work(size) {}
-	~real_fft() { pffft_destroy_setup(m_setup); }
-	real_fft(const real_fft&) = delete;
-	real_fft& operator=(const real_fft&) = delete;
-
-	void forward(const float* in, float* out) { pffft_transform_ordered(m_setup, in, out, m_work.data(), PFFFT_FORWARD); }
-
-	// Scaled, so it undoes forward()
-	void backward(const float* in, float* out) {
-		pffft_transform_ordered(m_setup, in, out, m_work.data(), PFFFT_BACKWARD);
-		for (size_t i = 0; i < m_size; i++)
-			out[i] /= float(m_size);
-	}
-
-private:
-	size_t m_size;
-	PFFFT_Setup* m_setup;
-	std::vector<float> m_work;
-};
 
 // The share of the sphere nearer to each measurement than to any other, its spherical Voronoi cell,
 // from the measurement nearest to each point of a dense even lattice. A set that leaves part of the

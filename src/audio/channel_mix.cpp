@@ -457,6 +457,30 @@ std::vector<double> mix_matrix(std::span<const tegu_speaker> input, std::span<co
 	return matrix;
 }
 
+levels_in_use downmix_levels_in_use(std::span<const tegu_speaker> output, bool to_mono) {
+	// Every speaker of the named layouts at once, which takes each fold that uses a level, as each
+	// fold applies to a channel the output lacks. Downmix and binaural pairs play as they are.
+	speaker_layout every;
+	for (const layouts::named_layout& l : layouts::named) {
+		for (tegu_speaker s : l.speakers) {
+			bool as_is = s == DL || s == DR || s == TEGU_SPEAKER_BINAURAL_LEFT || s == TEGU_SPEAKER_BINAURAL_RIGHT;
+			if (!as_is && std::ranges::find(every, s) == every.end())
+				every.push_back(s);
+		}
+	}
+
+	// A level counts when another value of it changes the mix
+	mix_options options;
+	options.mono = to_mono;
+	std::vector<double> base = mix_matrix(every, output, options);
+	auto changes = [&](double downmix_levels::*level) {
+		mix_options other = options;
+		other.levels.*level += 0.5;
+		return mix_matrix(every, output, other) != base;
+	};
+	return {changes(&downmix_levels::center), changes(&downmix_levels::surround), changes(&downmix_levels::height), changes(&downmix_levels::lfe)};
+}
+
 channel_mix::channel_mix(std::span<const tegu_speaker> input, std::span<const tegu_speaker> output, const mix_options& options, int sample_rate)
 	: m_inputs(int(input.size())), m_outputs(int(output.size())) {
 	std::vector<double> matrix = mix_matrix(input, output, options);

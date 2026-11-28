@@ -1085,6 +1085,15 @@ void main_window::show_export() {
 		return;
 	export_window::callbacks callbacks;
 	callbacks.remember = [this](const export_choices& choices) { m_state.last_export = choices; };
+
+	// The mix of playback, without its balance and mono, which are for listening
+	callbacks.mix = [this] {
+		mix_options mix;
+		mix.levels = m_settings.conversion.levels;
+		mix.prevent_clipping = m_settings.conversion.prevent_clipping;
+		mix.upmix = m_settings.conversion.upmix;
+		return mix;
+	};
 	callbacks.closed = [this] { m_export.reset(); };
 	auto window = std::make_unique<export_window>();
 	if (!window->create(m_instance, m_hwnd, std::move(input), std::move(callbacks)))

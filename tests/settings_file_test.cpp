@@ -92,7 +92,7 @@ void every_setting_loads_back() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::cubic, 32, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true, true, L"C:\\hrtf\\kemar.sofa", crossfeed_level::cmoy};
+	values.conversion = {resampler_kind::cubic, 32, false, {downmix_factor(-6), downmix_factor(-4.5), 0, downmix_factor(0)}, "5.1", true, upmix_mode::matrix, 80, -35, true, true, L"C:\\hrtf\\kemar.sofa", crossfeed_level::cmoy};
 	values.replay_gain = {replay_gain_mode::album, 6, -8, false};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};

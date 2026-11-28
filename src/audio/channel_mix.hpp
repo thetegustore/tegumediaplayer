@@ -61,6 +61,16 @@ std::pair<double, double> balance_gains(int balance);
 // layout get matrix decoding whenever upmix isn't off; binaural and non-stereo inputs don't upmix.
 upmix_mode effective_upmix(std::span<const tegu_speaker> input, std::span<const tegu_speaker> output, upmix_mode mode, bool to_mono);
 
+// Which downmix levels can change a mix into the output, for some file: a level counts when a channel
+// of some named layout folds into the output's speakers at that level
+struct levels_in_use {
+	bool center = false;
+	bool surround = false;
+	bool height = false;
+	bool lfe = false;
+};
+levels_in_use downmix_levels_in_use(std::span<const tegu_speaker> output, bool to_mono);
+
 // The factor on each input channel's samples in each output channel, row by row for the output
 // channels. A channel of the input goes to the output channel of its speaker, or else mixes into the
 // speakers nearest to it. A channel of unknown position stays silent.

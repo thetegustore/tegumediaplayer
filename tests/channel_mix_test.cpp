@@ -218,6 +218,17 @@ void prevent_clipping_keeps_every_row_sum_at_most_one() {
 	CHECK(same(m[2 * 6 + 2], expected_scale));
 }
 
+// A level counts for the speakers a channel folds into at it: stereo takes all four, 5.1 has a
+// center and an LFE of its own and folds heights at the height level, and mono folds everything
+void the_levels_in_use_follow_the_speakers() {
+	levels_in_use two = downmix_levels_in_use(stereo, false);
+	CHECK(two.center && two.surround && two.height && two.lfe);
+	levels_in_use six = downmix_levels_in_use(surround_5_1, false);
+	CHECK(!six.center && !six.lfe && six.height);
+	levels_in_use to_mono = downmix_levels_in_use(surround_5_1, true);
+	CHECK(to_mono.center && to_mono.surround && to_mono.height && to_mono.lfe);
+}
+
 void upmix_off_by_default_and_copy_places_front_channels() {
 	// Default options leave upmix off, so extra speakers stay silent
 	mix_options defaults;
@@ -466,6 +477,7 @@ int main() {
 		{"a_mix_of_one_speaker_each_copies", a_mix_of_one_speaker_each_copies},
 		{"a_downmix_adds_its_channels", a_downmix_adds_its_channels},
 		{"prevent_clipping_keeps_every_row_sum_at_most_one", prevent_clipping_keeps_every_row_sum_at_most_one},
+		{"the_levels_in_use_follow_the_speakers", the_levels_in_use_follow_the_speakers},
 		{"upmix_off_by_default_and_copy_places_front_channels", upmix_off_by_default_and_copy_places_front_channels},
 		{"matrix_upmix_recovers_center_and_delayed_bandlimited_surround", matrix_upmix_recovers_center_and_delayed_bandlimited_surround},
 		{"matrix_upmix_decodes_the_passive_equations", matrix_upmix_decodes_the_passive_equations},

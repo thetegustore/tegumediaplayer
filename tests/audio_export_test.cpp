@@ -88,9 +88,9 @@ std::unique_ptr<pcm_source> open_file(const std::filesystem::path& path) {
 	return plugin_pcm_source::open(test::executable_path(), plugins.front(), {}, path.wstring(), 0, -1, error);
 }
 
-export_result run_export(pcm_source& source, const export_format& f, size_t quality, const std::filesystem::path& path, int rate = 0, const speaker_layout& speakers = {}) {
+export_result run_export(pcm_source& source, const export_format& f, size_t quality, const std::filesystem::path& path, int rate = 0, const speaker_layout& speakers = {}, const mix_options& mix = {}) {
 	export_progress progress;
-	return export_audio(source, {f, quality, rate, speakers}, path, progress);
+	return export_audio(source, {f, quality, rate, speakers, mix}, path, progress);
 }
 
 float peak(const std::vector<float>& samples) {
@@ -204,6 +204,27 @@ void a_layout_with_more_speakers_than_the_source_has_can_be_chosen() {
 		peak_of = std::max(peak_of, std::fabs(back->samples[i]));
 	}
 	CHECK(front > 0.4f && others == 0);
+}
+
+// With the copy upmix, stereo exported to 5.1(side) plays on the center and the side speakers too,
+// and the LFE stays silent
+void an_upmix_fills_the_speakers_the_source_lacks() {
+	test::temporary_folder folder;
+	sine_source source(44100, 2, 1);
+	std::filesystem::path path = folder.path / L"upmixed.flac";
+	speaker_layout side = layout_of_name("5.1(side)");
+	mix_options copy;
+	copy.upmix = upmix_mode::copy;
+	CHECK(run_export(source, format("flac"), 1, path, 0, side, copy).status == export_status::done);
+	std::optional<test::decoded_audio> back = decode(path);
+	if (!back)
+		return;
+	CHECK(back->format.speakers == side);
+	float peaks[6] = {};
+	for (size_t i = 0; i < back->samples.size(); i++)
+		peaks[i % 6] = std::max(peaks[i % 6], std::fabs(back->samples[i]));
+	CHECK(peaks[2] > 0.2f && peaks[4] > 0.2f && peaks[5] > 0.2f);
+	CHECK(peaks[3] == 0);
 }
 
 // Opus takes only some rates, and the nearest one is used
@@ -436,6 +457,7 @@ int wmain(int argc, wchar_t** argv) {
 		{"lossless_formats_keep_the_samples", lossless_formats_keep_the_samples},
 		{"the_rate_and_the_channels_can_be_chosen", the_rate_and_the_channels_can_be_chosen},
 		{"a_layout_with_more_speakers_than_the_source_has_can_be_chosen", a_layout_with_more_speakers_than_the_source_has_can_be_chosen},
+		{"an_upmix_fills_the_speakers_the_source_lacks", an_upmix_fills_the_speakers_the_source_lacks},
 		{"a_rate_the_encoder_lacks_goes_to_the_nearest", a_rate_the_encoder_lacks_goes_to_the_nearest},
 		{"more_channels_than_the_encoder_takes_go_down_to_stereo", more_channels_than_the_encoder_takes_go_down_to_stereo},
 		{"tags_and_cover_art_stay_where_the_format_holds_them", tags_and_cover_art_stay_where_the_format_holds_them},

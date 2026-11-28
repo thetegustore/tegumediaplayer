@@ -309,6 +309,7 @@ add_library(tegu_core STATIC
 	src/audio/peak_limiter.cpp
 	src/audio/resampler.cpp
 	src/audio/speaker_layout.cpp
+	src/audio/time_stretch.cpp
 	src/audio/wasapi_output.cpp
 	src/export/audio_export.cpp
 	src/export/export_formats.cpp
@@ -480,7 +481,12 @@ if(TEGU_TESTS)
 	add_executable(tegu_hrtf_bench bench/hrtf_bench.cpp res/app.manifest)
 	tegu_target_defaults(tegu_hrtf_bench)
 	target_link_libraries(tegu_hrtf_bench PRIVATE tegu_core tegu_pffft)
-	list(APPEND programs tegu_seek_bench tegu_export_bench tegu_resampler_bench tegu_bar_snapshot tegu_hrtf_bench)
+
+	# The CPU time of keeping the pitch at each speed
+	add_executable(tegu_time_stretch_bench bench/time_stretch_bench.cpp res/app.manifest)
+	tegu_target_defaults(tegu_time_stretch_bench)
+	target_link_libraries(tegu_time_stretch_bench PRIVATE tegu_core)
+	list(APPEND programs tegu_seek_bench tegu_export_bench tegu_resampler_bench tegu_bar_snapshot tegu_hrtf_bench tegu_time_stretch_bench)
 endif()
 
 # What a distribution holds: the player, its plugins and the licenses of what they use. The plugin

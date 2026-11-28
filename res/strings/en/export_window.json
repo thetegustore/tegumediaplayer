@@ -27,7 +27,5 @@
 	"same_file": "Choose another file. This one holds the audio being exported.",
 	"replace": "{0} already exists. Replace it?",
 	"bad_rate": "Type the sample rate as a whole number of hertz.",
-	"quality_help": "What the encoder keeps of the audio. A higher bit rate or quality makes a larger file that sounds closer to the original.",
-	"sample_rate_help": "Audio is resampled to this rate, which you can pick or type in hertz. A format that can't use the rate gets the nearest one it takes.",
-	"channels_help": "The speakers of the file this exports to. Speakers the source has no channel for stay silent. A source with more channels than the format takes exports as stereo."
+	"channels_help": "The audio mixes to these speakers as it plays, with the downmix levels, prevent clipping and upmix of the Audio options. A source with more channels than the format takes exports as stereo."
 }

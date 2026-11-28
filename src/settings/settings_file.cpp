@@ -159,6 +159,7 @@ settings settings_file::load() {
 	read_bool(audio, "limiter", v.limiter);
 	read_enum(audio, "resampler", resampler_names, v.conversion.resampler);
 	read_in_range(audio, "filter_length", filter_length_range, v.conversion.zero_crossings);
+	read_bool(audio, "keep_pitch", v.conversion.keep_pitch);
 	read_level(audio, "center_level", v.conversion.levels.center);
 	read_level(audio, "surround_level", v.conversion.levels.surround);
 	read_level(audio, "height_level", v.conversion.levels.height);
@@ -258,6 +259,7 @@ bool settings_file::save(const settings& v) {
 	audio["limiter"] = v.limiter;
 	audio["resampler"] = name_of(resampler_names, v.conversion.resampler);
 	audio["filter_length"] = v.conversion.zero_crossings;
+	audio["keep_pitch"] = v.conversion.keep_pitch;
 	audio["center_level"] = level_value(v.conversion.levels.center);
 	audio["surround_level"] = level_value(v.conversion.levels.surround);
 	audio["height_level"] = level_value(v.conversion.levels.height);

@@ -141,8 +141,8 @@ bool export_window::create(HINSTANCE instance, HWND owner, input values, callbac
 		format_names.push_back(from_utf8(format.format.name));
 	m_format = m_rows.add_choice(ui_string(s::format).data(), format_names);
 	m_file = m_rows.add_path(ui_string(s::file).data(), m_browse);
-	m_quality = m_rows.add_choice(ui_string(s::quality).data(), {}, ui_string(s::quality_help).data());
-	m_rate = m_rows.add_editable_choice(ui_string(s::sample_rate).data(), {}, ui_string(s::sample_rate_help).data());
+	m_quality = m_rows.add_choice(ui_string(s::quality).data(), {});
+	m_rate = m_rows.add_editable_choice(ui_string(s::sample_rate).data(), {});
 	m_channels = m_rows.add_choice(ui_string(s::channels).data(), {}, ui_string(s::channels_help).data());
 
 	auto child = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int id) {
@@ -319,6 +319,8 @@ void export_window::start() {
 	settings.quality = size_t(std::max(selected(m_quality), 0));
 	settings.sample_rate = choices.sample_rate;
 	settings.speakers = layout_of_name(choices.layout);
+	if (m_cb.mix)
+		settings.mix = m_cb.mix();
 	m_target = path;
 	HWND window = m_hwnd;
 	m_job = std::make_unique<export_job>(m_input.source, settings, path, [window] { PostMessageW(window, finished_message, 0, 0); });

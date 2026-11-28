@@ -134,8 +134,9 @@ public:
 	bool muted() const { return m_muted; }
 	void set_muted(bool muted);
 
-	// How fast the media plays, with 1 for its own speed. The pitch of the audio follows the speed.
-	// A speed that isn't a finite number above 0 is ignored.
+	// How fast the media plays, with 1 for its own speed. The audio keeps its pitch or follows the
+	// speed, as the conversion's keep_pitch says. A speed that isn't a finite number above 0 is
+	// ignored.
 	double speed() const { return m_speed; }
 	void set_speed(double speed);
 

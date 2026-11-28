@@ -34,6 +34,10 @@ public:
 		// The user started an export with these choices
 		std::function<void(const export_choices& choices)> remember;
 
+		// How the audio mixes to other speakers, asked as an export starts. Without it, the mix has
+		// the default options.
+		std::function<mix_options()> mix;
+
 		// The window closed, and the callback may destroy the export_window
 		std::function<void()> closed;
 	};

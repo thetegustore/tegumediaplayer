@@ -7,6 +7,7 @@
 #include "audio/crossover.hpp"
 #include "audio/hrtf.hpp"
 #include "audio/peak_limiter.hpp"
+#include "audio/time_stretch.hpp"
 #include "player/clock.hpp"
 #include "player/frame_queue.hpp"
 #include "player/media_info.hpp"
@@ -38,8 +39,10 @@ inline constexpr int audio_queue_requests = 2;
 
 // State of the audio output thread
 struct audio_output_state {
-	// The resampler, for the input's rate and channels, and the speed the buffer plays at
+	// The resampler, for the input's rate and channels, and the speed the buffer plays at. With keep
+	// pitch, the resampler leaves the speed to the time stretch after it, which is made with it.
 	std::unique_ptr<resampler> resample;
+	std::unique_ptr<time_stretch> stretch;
 	int in_rate = 0;
 	double speed = 1;
 
@@ -61,6 +64,7 @@ struct audio_output_state {
 	// Resampled samples in the input's channels, optional binaural stereo from HRTF/ambisonics,
 	// then mixed into the device's and into stereo, not yet sent to the device
 	std::vector<float> resampled;
+	std::vector<float> stretched;
 	std::vector<float> binaural;
 	std::vector<float> buffer;
 	std::vector<float> tap_buffer;

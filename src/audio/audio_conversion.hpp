@@ -14,6 +14,7 @@ namespace tegu {
 struct audio_conversion {
 	resampler_kind resampler = resampler_kind::sinc;
 	int zero_crossings = resampler::default_zero_crossings;
+	bool keep_pitch = true; // the audio stretches in time at speeds other than 1, keeping its pitch
 	downmix_levels levels;
 	std::string speaker_layout; // empty for what Windows reports, or a layout name from tegu/layouts.h
 	bool prevent_clipping = false;

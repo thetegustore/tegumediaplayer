@@ -363,6 +363,29 @@ void a_plugin_setting_takes_effect_at_once() {
 	CHECK(f.changes == 2 && f.changed.plugin_settings.empty());
 }
 
+// An option that another one leaves without effect grays out, and comes back with it: the ReplayGain
+// values while ReplayGain is off, and the filter length of a resampler without a filter
+void options_another_leaves_without_effect_gray_out() {
+	fixture f;
+	auto pick = [&](string_id label, int index) {
+		HWND box = f.control_after(label);
+		SendMessageW(box, CB_SETCURSEL, WPARAM(index), 0);
+		f.send(WM_COMMAND, MAKEWPARAM(0, CBN_SELCHANGE), reinterpret_cast<LPARAM>(box));
+	};
+	HWND preamp = f.control_after(str::audio_page::preamp_label);
+	HWND untagged = f.control_after(str::audio_page::untagged_gain_label);
+	HWND filter = f.control_after(str::audio_page::filter_length_label);
+	CHECK(!IsWindowEnabled(preamp) && !IsWindowEnabled(untagged));
+	pick(str::audio_page::replay_gain_label, 1);
+	CHECK(IsWindowEnabled(preamp) && IsWindowEnabled(untagged));
+
+	CHECK(IsWindowEnabled(filter));
+	pick(str::audio_page::resampler_label, 1);
+	CHECK(!IsWindowEnabled(filter));
+	pick(str::audio_page::resampler_label, 0);
+	CHECK(IsWindowEnabled(filter));
+}
+
 void the_arrows_step_a_number_within_its_range() {
 	fixture f;
 	HWND box = f.setting_control(L"Stereo separation");
@@ -480,7 +503,8 @@ void save_keeps_every_setting() {
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
-	values.conversion = {resampler_kind::linear, 48, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true, true, L"C:\\hrtf\\custom.sofa", crossfeed_level::jmeier};
+	values.conversion = {resampler_kind::linear, 48, false, {downmix_factor(-1.5), downmix_factor(-9), downmix_factor(-6), 0}, "5.1(side)", true, upmix_mode::copy, 100, -40, true, true, L"C:\\hrtf\\custom.sofa", crossfeed_level::jmeier};
+	values.replay_gain = {replay_gain_mode::album, 6, -8, false};
 	values.audio_languages = {"jpn", "eng"};
 	values.disabled_plugins = {"chiptune"};
 	values.file_handlers = {{"xm", "openmpt"}};
@@ -529,6 +553,7 @@ int main() {
 		{"a_plugins_settings_get_a_page_under_plugins", a_plugins_settings_get_a_page_under_plugins},
 		{"a_plugin_page_shows_the_values_or_the_defaults", a_plugin_page_shows_the_values_or_the_defaults},
 		{"a_plugin_setting_takes_effect_at_once", a_plugin_setting_takes_effect_at_once},
+		{"options_another_leaves_without_effect_gray_out", options_another_leaves_without_effect_gray_out},
 		{"the_arrows_step_a_number_within_its_range", the_arrows_step_a_number_within_its_range},
 		{"a_group_indents_its_settings_under_a_heading", a_group_indents_its_settings_under_a_heading},
 		{"a_label_shows_among_the_settings_and_holds_no_value", a_label_shows_among_the_settings_and_holds_no_value},
