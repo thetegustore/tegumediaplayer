@@ -24,6 +24,8 @@ enum class command {
 	volume_up_fine,
 	volume_down_fine,
 	toggle_mute,
+	speed_up,
+	speed_down,
 	cycle_repeat, // off, then the playlist, then the file
 	repeat_off,
 	repeat_playlist,

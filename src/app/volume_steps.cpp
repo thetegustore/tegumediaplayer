@@ -1,7 +1,8 @@
 #include "app/volume_steps.hpp"
 
+#include "util/number_steps.hpp"
+
 #include <algorithm>
-#include <cassert>
 #include <cmath>
 
 namespace tegu {
@@ -11,13 +12,9 @@ int volume_percent(float volume) {
 }
 
 float step_volume(float volume, int step_percent, int steps) {
-	assert(step_percent > 0);
 	if (steps == 0)
 		return volume;
-	int percent = volume_percent(volume);
-	int multiple = steps > 0 ? percent / step_percent : (percent + step_percent - 1) / step_percent;
-	int target = std::max(0, (multiple + steps) * step_percent);
-	return float(target) / 100;
+	return float(std::max(0, step_to_multiple(volume_percent(volume), step_percent, steps))) / 100;
 }
 
 }

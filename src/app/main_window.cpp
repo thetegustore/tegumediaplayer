@@ -9,6 +9,7 @@
 #include "app/media_info/media_info_window.hpp"
 #include "app/open_with_prompt.hpp"
 #include "app/options/options_window.hpp"
+#include "app/speed_steps.hpp"
 #include "app/theme/dark_menu_bar.hpp"
 #include "app/theme/dark_mode.hpp"
 #include "app/volume_steps.hpp"
@@ -52,6 +53,9 @@ constexpr int initial_height = 540;
 
 // Percent that Left and Right move the volume by over the volume meter
 constexpr int volume_step_fine = 1;
+
+// Hundredths that the wheel and the arrow keys move the speed by over the speed slider
+constexpr int speed_step = 5;
 
 // The narrowest the video gets beside the playlist, in pixels at 96 DPI
 constexpr int min_video_width = 160;
@@ -746,14 +750,14 @@ LRESULT main_window::handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		if (notches == 0)
 			return 0;
 
-		// The volume meter always takes the wheel for the volume
-		double position = m_player->position();
-		if (m_settings.wheel == wheel_action::seek && !m_bar.pointer_over_volume()) {
-			if (m_player->has_media() && !std::isnan(position))
-				m_player->seek(position + notches * m_settings.seek_step, seek_mode::exact);
-		} else {
+		using area = control_bar::area;
+		area at = wheel_area(m_bar.pointer_area(), m_settings.wheel);
+		if (at == area::seek)
+			seek_by(m_settings.seek_step, notches);
+		else if (at == area::speed)
+			change_speed(notches);
+		else if (at == area::volume)
 			change_volume(m_settings.volume_step, notches);
-		}
 		return 0;
 	}
 
@@ -882,7 +886,7 @@ LRESULT main_window::handle_video(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 bool main_window::key_down(WPARAM key) {
-	std::optional<command> c = command_for_key(key, GetKeyState(VK_CONTROL) < 0, m_bar.pointer_over_volume());
+	std::optional<command> c = command_for_key(key, GetKeyState(VK_CONTROL) < 0, m_bar.pointer_area());
 	return c && run(*c);
 }
 
@@ -934,12 +938,10 @@ bool main_window::run(command c) {
 	case command::seek_forward:
 	case command::seek_back_long:
 	case command::seek_forward_long: {
-		double position = m_player->position();
-		if (!media || std::isnan(position))
-			return false;
 		int step = c == command::seek_back_long || c == command::seek_forward_long ? m_settings.seek_step_long : m_settings.seek_step;
 		bool back = c == command::seek_back || c == command::seek_back_long;
-		m_player->seek(position + (back ? -step : step), seek_mode::exact);
+		if (!seek_by(step, back ? -1 : 1))
+			return false;
 		break;
 	}
 	case command::go_to_start:
@@ -971,6 +973,12 @@ bool main_window::run(command c) {
 		break;
 	case command::toggle_mute:
 		m_player->set_muted(!m_player->muted());
+		break;
+	case command::speed_up:
+		change_speed(1);
+		break;
+	case command::speed_down:
+		change_speed(-1);
 		break;
 	case command::cycle_repeat: {
 		repeat_mode mode = repeat();
@@ -1298,6 +1306,19 @@ void main_window::update_bar() {
 void main_window::change_volume(int step_percent, int steps) {
 	m_player->set_volume(step_volume(m_player->volume(), step_percent, steps));
 	update_bar();
+}
+
+void main_window::change_speed(int steps) {
+	m_player->set_speed(step_speed(m_player->speed(), speed_step, steps));
+	update_bar();
+}
+
+bool main_window::seek_by(int step_seconds, int steps) {
+	double position = m_player->position();
+	if (!m_player->has_media() || std::isnan(position))
+		return false;
+	m_player->seek(position + double(step_seconds) * steps, seek_mode::exact);
+	return true;
 }
 
 }

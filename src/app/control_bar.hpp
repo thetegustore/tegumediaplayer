@@ -85,11 +85,16 @@ public:
 	// Where the part is, in the bar's client coordinates
 	RECT part_rect(part p) const;
 
-	// Whether the point, in the bar's client coordinates, is on the volume meter
-	bool over_volume(POINT pt) const;
+	// Where the mouse pointer is, for what the mouse wheel and the arrow keys change: one of the
+	// controls that take them, the blank rest of the bar, or off the bar
+	enum class area { off_bar, blank, seek, speed, volume };
 
-	// Whether the mouse pointer is on the volume meter, with nothing covering the bar
-	bool pointer_over_volume() const;
+	// The area at the point, in the bar's client coordinates. Never off_bar.
+	area area_at(POINT pt) const;
+
+	// The area under the mouse pointer. off_bar when the pointer isn't on the bar or something
+	// covers it.
+	area pointer_area() const;
 
 private:
 	enum class drag { none, seek, volume, speed };

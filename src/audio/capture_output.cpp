@@ -81,6 +81,7 @@ void capture_output::thread_main() {
 				m_recorded.insert(m_recorded.end(), size_t(frames) * channels - played, 0.0f);
 			}
 			m_buffer.erase(m_buffer.begin(), m_buffer.begin() + std::ptrdiff_t(played));
+			m_played += frames;
 		}
 		std::this_thread::sleep_until(next);
 	}

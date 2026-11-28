@@ -10,6 +10,7 @@
 
 using namespace tegu;
 using part = control_bar::part;
+using area = control_bar::area;
 
 namespace {
 
@@ -316,11 +317,32 @@ void volume_drag_past_the_meter_goes_above_100_percent() {
 void volume_area_covers_the_meter() {
 	fixture f(playing_state());
 	RECT meter = f.rect(part::volume);
-	CHECK(f.bar.over_volume({meter.left, f.middle(part::volume).y}));
-	CHECK(f.bar.over_volume({meter.right - 1, meter.top}));
-	CHECK(!f.bar.over_volume(f.middle(part::mute)));
-	CHECK(!f.bar.over_volume(f.middle(part::seek)));
-	CHECK(!f.bar.over_volume(f.middle(part::duration)));
+	CHECK(f.bar.area_at({meter.left, f.middle(part::volume).y}) == area::volume);
+	CHECK(f.bar.area_at({meter.right - 1, meter.top}) == area::volume);
+	CHECK(f.bar.area_at(f.middle(part::mute)) != area::volume);
+	CHECK(f.bar.area_at(f.middle(part::seek)) != area::volume);
+	CHECK(f.bar.area_at(f.middle(part::duration)) != area::volume);
+}
+
+void seek_and_speed_areas_cover_their_sliders() {
+	fixture f(playing_state());
+	RECT seek = f.rect(part::seek);
+	RECT speed = f.rect(part::speed);
+	CHECK(f.bar.area_at(f.middle(part::seek)) == area::seek);
+	CHECK(f.bar.area_at(f.at(part::seek, seek.left)) == area::seek);
+	CHECK(f.bar.area_at(f.at(part::seek, seek.right - 1)) == area::seek);
+	CHECK(f.bar.area_at(f.middle(part::speed)) == area::speed);
+	CHECK(f.bar.area_at(f.at(part::speed, speed.left)) == area::speed);
+	CHECK(f.bar.area_at(f.at(part::speed, speed.right - 1)) == area::speed);
+}
+
+// The buttons, the times and the space between the controls take neither the wheel nor the arrows
+void the_rest_of_the_bar_is_blank() {
+	fixture f(playing_state());
+	for (part p : {part::play, part::previous, part::next, part::fullscreen, part::repeat, part::shuffle, part::playlist, part::mute, part::elapsed, part::duration})
+		CHECK(f.bar.area_at(f.middle(p)) == area::blank);
+	RECT mute = f.rect(part::mute);
+	CHECK(f.bar.area_at({mute.left - 4, (mute.top + mute.bottom) / 2}) == area::blank);
 }
 
 void mouse_move_without_a_drag_does_nothing() {
@@ -427,6 +449,8 @@ int main() {
 		{"volume_click_stays_within_100_percent", volume_click_stays_within_100_percent},
 		{"volume_drag_past_the_meter_goes_above_100_percent", volume_drag_past_the_meter_goes_above_100_percent},
 		{"volume_area_covers_the_meter", volume_area_covers_the_meter},
+		{"seek_and_speed_areas_cover_their_sliders", seek_and_speed_areas_cover_their_sliders},
+		{"the_rest_of_the_bar_is_blank", the_rest_of_the_bar_is_blank},
 		{"mouse_move_without_a_drag_does_nothing", mouse_move_without_a_drag_does_nothing},
 		{"speed_drag_sets_the_speed", speed_drag_sets_the_speed},
 		{"speed_notches_take_the_thumb", speed_notches_take_the_thumb},

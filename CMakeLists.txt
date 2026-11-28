@@ -357,6 +357,7 @@ add_library(tegu_core STATIC
 	src/util/file_uri.cpp
 	src/util/line_ends.cpp
 	src/util/number_format.cpp
+	src/util/number_steps.cpp
 	src/util/number_text.cpp
 	src/util/picture_bytes.cpp
 	src/util/png_file.cpp
@@ -428,6 +429,7 @@ add_library(tegu_app STATIC
 	src/app/theme/dark_mode.cpp
 	src/app/theme/palette.cpp
 	src/app/theme/window_theme.cpp
+	src/app/speed_steps.cpp
 	src/app/ui_font.cpp
 	src/app/volume_steps.cpp
 	src/app/window_text.cpp

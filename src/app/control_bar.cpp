@@ -3,6 +3,7 @@
 #include "app/control_bar.hpp"
 
 #include "app/gdiplus.hpp"
+#include "app/speed_steps.hpp"
 #include "app/ui_font.hpp"
 #include "app/window_proc.hpp"
 #include "util/number_text.hpp"
@@ -38,9 +39,6 @@ constexpr int thumb_slack = 6;
 
 // A notch takes the speed slider's thumb within this many pixels of it
 constexpr int notch_snap = 3;
-
-// Speed 0 can't play, so the speed slider's left end gives the slowest speed in hundredths
-constexpr double slowest_slider_speed = 0.01;
 
 bool contains_x(const RECT& r, int x, int slack) {
 	return x >= r.left - slack && x < r.right + slack;
@@ -248,7 +246,7 @@ double control_bar::speed_at(int x, bool beyond_end) const {
 	if (std::fabs(offset - notch) <= dpi_scale(m_hwnd, notch_snap))
 		offset = notch;
 	double speed = std::round(offset / width * speed_range * 100) / 100;
-	return std::max(speed, slowest_slider_speed);
+	return std::max(speed, slowest_stepped_speed);
 }
 
 // Each time through the slider's range, the slider fills again over the full one before. Returns
@@ -358,17 +356,29 @@ void control_bar::lock_pointer(bool lock) {
 	SetCursor(lock ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
 }
 
-bool control_bar::over_volume(POINT pt) const {
-	int slack = dpi_scale(m_hwnd, padding) / 2;
-	return pt.y >= m_volume_rect.top && pt.y < m_volume_rect.bottom && contains_x(m_volume_rect, pt.x, slack);
+// The sliders reach a little past their ends, so the thumb at an end is easy to take
+control_bar::area control_bar::area_at(POINT pt) const {
+	auto in_row = [&](const RECT& r, int slack) { return pt.y >= r.top && pt.y < r.bottom && contains_x(r, pt.x, slack); };
+	if (in_row(m_seek_rect, dpi_scale(m_hwnd, thumb_slack)))
+		return area::seek;
+	if (in_row(m_volume_rect, dpi_scale(m_hwnd, padding) / 2))
+		return area::volume;
+	if (in_row(m_speed_rect, dpi_scale(m_hwnd, thumb_slack)))
+		return area::speed;
+	return area::blank;
 }
 
-bool control_bar::pointer_over_volume() const {
+control_bar::area control_bar::pointer_area() const {
 	POINT pt;
-	if (!GetCursorPos(&pt) || WindowFromPoint(pt) != m_hwnd)
-		return false;
+	if (!GetCursorPos(&pt))
+		return area::off_bar;
+	HWND under = WindowFromPoint(pt);
+	if (under == m_speed_box)
+		return area::speed;
+	if (under != m_hwnd)
+		return area::off_bar;
 	ScreenToClient(m_hwnd, &pt);
-	return over_volume(pt);
+	return area_at(pt);
 }
 
 void control_bar::set_hot(int button) {
@@ -510,13 +520,12 @@ LRESULT control_bar::handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 			m_cb.toggle_remaining_time();
 			return 0;
 		}
-		bool in_seek_row = pt.y >= m_seek_rect.top && pt.y < m_seek_rect.bottom;
-		bool in_speed_row = pt.y >= m_speed_rect.top && pt.y < m_speed_rect.bottom;
-		if (can_seek && in_seek_row && contains_x(m_seek_rect, x, dpi_scale(m_hwnd, thumb_slack)))
+		area at = area_at(pt);
+		if (at == area::seek && can_seek)
 			m_drag = drag::seek;
-		else if (over_volume(pt))
+		else if (at == area::volume)
 			m_drag = drag::volume;
-		else if (in_speed_row && contains_x(m_speed_rect, x, dpi_scale(m_hwnd, thumb_slack)))
+		else if (at == area::speed)
 			m_drag = drag::speed;
 		else
 			break;

@@ -8,12 +8,14 @@ namespace {
 
 namespace s = str::key_bindings;
 
+using area = control_bar::area;
+
 struct key_binding {
 	WPARAM key;
 	bool ctrl;
 	command action;
 	string_id name; // of the key without Ctrl
-	bool over_volume = false; // only while the pointer is on the volume meter
+	area pointer = area::off_bar; // only while the pointer is on that control, or anywhere for off_bar
 };
 
 // A command with several keys shows the first in menus
@@ -28,8 +30,14 @@ constexpr key_binding bindings[] = {
 	{VK_OEM_COMMA, false, command::step_back_frame, s::comma},
 	{VK_UP, false, command::volume_up, s::up},
 	{VK_DOWN, false, command::volume_down, s::down},
-	{VK_RIGHT, false, command::volume_up_fine, s::right, true},
-	{VK_LEFT, false, command::volume_down_fine, s::left, true},
+	{VK_RIGHT, false, command::volume_up_fine, s::right, area::volume},
+	{VK_LEFT, false, command::volume_down_fine, s::left, area::volume},
+	{VK_UP, false, command::seek_forward, s::up, area::seek},
+	{VK_DOWN, false, command::seek_back, s::down, area::seek},
+	{VK_RIGHT, false, command::speed_up, s::right, area::speed},
+	{VK_UP, false, command::speed_up, s::up, area::speed},
+	{VK_LEFT, false, command::speed_down, s::left, area::speed},
+	{VK_DOWN, false, command::speed_down, s::down, area::speed},
 	{'M', false, command::toggle_mute, s::m},
 	{'L', false, command::cycle_repeat, s::l},
 	{'S', false, command::toggle_shuffle, s::s},
@@ -47,9 +55,9 @@ constexpr key_binding bindings[] = {
 	{'J', true, command::codec_info, s::j},
 };
 
-const key_binding* find_binding(WPARAM key, bool ctrl, bool over_volume) {
+const key_binding* find_binding(WPARAM key, bool ctrl, area pointer) {
 	for (const key_binding& b : bindings) {
-		if (b.key == key && b.ctrl == ctrl && b.over_volume == over_volume)
+		if (b.key == key && b.ctrl == ctrl && b.pointer == pointer)
 			return &b;
 	}
 	return nullptr;
@@ -57,15 +65,21 @@ const key_binding* find_binding(WPARAM key, bool ctrl, bool over_volume) {
 
 }
 
-std::optional<command> command_for_key(WPARAM key, bool ctrl, bool over_volume) {
+std::optional<command> command_for_key(WPARAM key, bool ctrl, control_bar::area pointer) {
 	// The most specific binding wins: Ctrl first, then the pointer's place
 	for (bool c : {ctrl, false}) {
-		for (bool v : {over_volume, false}) {
-			if (const key_binding* b = find_binding(key, c, v))
+		for (area a : {pointer, area::off_bar}) {
+			if (const key_binding* b = find_binding(key, c, a))
 				return b->action;
 		}
 	}
 	return std::nullopt;
+}
+
+control_bar::area wheel_area(control_bar::area pointer, wheel_action over_video) {
+	if (pointer != area::off_bar)
+		return pointer;
+	return over_video == wheel_action::seek ? area::seek : area::volume;
 }
 
 std::wstring shortcut_text(command c) {

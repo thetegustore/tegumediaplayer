@@ -21,6 +21,8 @@ Open a file by passing it on the command line, dropping it on the window, or pre
 | Period, comma              | Pause and show the next or previous frame    |
 | Up, Down, mouse wheel      | Volume up or down by the volume step         |
 | Left, Right on the meter   | Volume up or down by 1%                      |
+| Arrows, wheel on seek bar  | Seek back or forward by the short seek step  |
+| Arrows, wheel on speed     | Speed down or up by 0.05                     |
 | M                          | Mute                                         |
 | L                          | Repeat off, the playlist, or the file        |
 | S                          | Shuffle                                      |

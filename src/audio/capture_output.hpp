@@ -34,6 +34,9 @@ public:
 	void start_recording();
 	std::vector<float> stop_recording();
 
+	// The frames played since the output was made, silence included, which stop while it is paused
+	int64_t played_frames() const { return m_played; }
+
 private:
 	void thread_main();
 
@@ -47,6 +50,7 @@ private:
 	std::deque<float> m_buffer; // samples taken but not yet played
 	std::atomic<bool> m_quit = false;
 	std::atomic<bool> m_paused = false;
+	std::atomic<int64_t> m_played = 0;
 };
 
 }

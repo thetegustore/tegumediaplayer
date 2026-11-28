@@ -144,6 +144,8 @@ private:
 	void update_title();
 	void update_bar();
 	void change_volume(int step_percent, int steps);
+	void change_speed(int steps);
+	bool seek_by(int step_seconds, int steps); // false without a file or a position to seek from
 
 	HINSTANCE m_instance;
 	HWND m_hwnd = nullptr;
