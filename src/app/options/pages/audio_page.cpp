@@ -121,6 +121,7 @@ public:
 		m_rows.add_heading(ui_string(s::output_heading).data());
 		m_device = m_rows.add_choice(ui_string(s::device_label).data(), names);
 		m_buffer = m_rows.add_number(ui_string(s::buffer_label).data(), audio_buffer_range, ui_string(s::milliseconds_unit).data());
+		m_stream_buffer = m_rows.add_number(ui_string(s::stream_buffer_label).data(), stream_buffer_range, ui_string(s::milliseconds_unit).data(), ui_string(s::stream_buffer_help).data());
 		m_exclusive = m_rows.add_check(ui_string(s::exclusive_mode).data(), ui_string(s::exclusive_mode_help).data());
 		m_spatial = m_rows.add_check(ui_string(s::spatial_sound).data(), ui_string(s::spatial_sound_help).data());
 		m_delay = m_rows.add_number(ui_string(s::audio_delay_label).data(), audio_delay_range, ui_string(s::milliseconds_unit).data(), ui_string(s::audio_delay_help).data());
@@ -201,6 +202,7 @@ public:
 		fill_layouts(values.conversion.speaker_layout);
 
 		set_number(m_buffer, values.audio_buffer);
+		set_number(m_stream_buffer, values.stream_buffer);
 		set_checked(m_exclusive, values.exclusive_mode);
 		set_checked(m_spatial, values.spatial_sound);
 		set_number(m_delay, values.audio_delay);
@@ -242,6 +244,7 @@ public:
 		int device = selected(m_device);
 		values.audio_device = device >= 0 && size_t(device) < m_device_ids.size() ? m_device_ids[size_t(device)] : L"";
 		values.audio_buffer = number(m_buffer);
+		values.stream_buffer = number(m_stream_buffer);
 		values.exclusive_mode = checked(m_exclusive);
 		values.spatial_sound = checked(m_spatial);
 		values.audio_delay = number(m_delay);
@@ -364,6 +367,7 @@ private:
 	std::vector<std::string> m_layout_ids;     // in the order of the speaker layout list
 	HWND m_device = nullptr;
 	HWND m_buffer = nullptr;
+	HWND m_stream_buffer = nullptr;
 	HWND m_exclusive = nullptr;
 	HWND m_spatial = nullptr;
 	HWND m_delay = nullptr;

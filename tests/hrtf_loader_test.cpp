@@ -5,6 +5,7 @@
 
 #include "support/check.hpp"
 #include "support/run.hpp"
+#include "support/wait.hpp"
 
 #include <windows.h>
 
@@ -15,13 +16,12 @@ using namespace tegu;
 namespace {
 
 std::shared_ptr<const hrtf_set> wait_for_set(const hrtf_loader& loader, const hrtf_set* other_than = nullptr) {
-	for (int i = 0; i < 500; i++) {
-		std::shared_ptr<const hrtf_set> set = loader.current();
-		if (set && set.get() != other_than)
-			return set;
-		Sleep(10);
-	}
-	return nullptr;
+	std::shared_ptr<const hrtf_set> set;
+	bool loaded = test::wait_until([&] {
+		set = loader.current();
+		return set && set.get() != other_than;
+	});
+	return loaded ? set : nullptr;
 }
 
 // Loading the bundled set takes about 100 ms, and asking for it doesn't wait for that

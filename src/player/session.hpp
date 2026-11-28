@@ -33,8 +33,8 @@ inline constexpr int video_queue_frames = 3;
 inline constexpr int audio_queue_frames = 9;
 
 // A full audio queue holds this many of the output's largest requests at the playing speed, so the
-// output can take one while the source decodes the next. Sources merge short decoded frames until
-// the queue's frames are long enough for that.
+// output can take one while the source decodes the next, and at least the player's stream buffer.
+// Sources merge short decoded frames until the queue's frames are long enough for that.
 inline constexpr int audio_queue_requests = 2;
 
 // State of the audio output thread

@@ -14,8 +14,11 @@
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/ffmpeg_reference.hpp"
+#include "support/played_audio.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 #include "util/png_file.hpp"
 #include "util/utf8.hpp"
 
@@ -26,7 +29,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
-#include <functional>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -37,7 +39,6 @@ namespace {
 
 std::filesystem::path media_folder;
 
-constexpr plugin_timeouts timeouts = {4000, 3000, 1000, 1000};
 constexpr const char* plugin_id = test::ffmpeg_plugin_id;
 constexpr int output_rate = 48000;
 
@@ -45,15 +46,6 @@ const wchar_t* const test_files[] = {L"tagged.m4a", L"tagged.opus", L"short.mkv"
 
 std::wstring media(const wchar_t* name) {
 	return (media_folder / name).wstring();
-}
-
-bool wait_until(const std::function<bool()>& done, double seconds) {
-	for (int i = 0; i < int(seconds * 100); i++) {
-		if (done())
-			return true;
-		Sleep(10);
-	}
-	return done();
 }
 
 // A player with the FFmpeg plugin in a hidden window, whose audio goes to memory
@@ -68,7 +60,7 @@ struct fixture {
 		auto capture = std::make_unique<capture_output>(audio_output::format{output_rate, 2, 3});
 		output = capture.get();
 		p = std::make_unique<player>(window, window, std::move(capture));
-		p->set_plugins(test::ffmpeg_plugin(), test::executable_path(), timeouts);
+		p->set_plugins(test::ffmpeg_plugin(), test::executable_path(), {});
 	}
 
 	~fixture() {
@@ -79,7 +71,7 @@ struct fixture {
 	// Opens the file with the plugin, and waits until it plays
 	void open(const wchar_t* name) {
 		p->open(media(name), 0, plugin_id);
-		CHECK(wait_until([&] { return p->has_media(); }, 6));
+		CHECK(test::wait_until([&] { return p->has_media(); }));
 	}
 };
 
@@ -136,12 +128,12 @@ struct shown_frame {
 	pixel_image image;
 };
 
-// The frame shown after an exact seek to the time, while paused
-shown_frame frame_after_seek(fixture& f, double time) {
+// The frame shown after an exact seek to the time, while paused, once it is the frame that starts at
+// the expected time
+shown_frame frame_after_seek(fixture& f, double time, double expected_time) {
 	f.p->set_paused(true);
 	f.p->seek(time, seek_mode::exact);
-	CHECK(wait_until([&] { double shown = f.p->frame_time(); return shown <= time + 1e-6 && shown > time - 0.1; }, 4));
-	Sleep(100); // the frame on screen settles
+	CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - expected_time) < 1e-6; }));
 	shown_frame shown{f.p->frame_time(), {}};
 	std::wstring path = (f.folder.path / L"frame.png").wstring();
 	CHECK(f.p->save_frame(path));
@@ -165,19 +157,20 @@ int largest_difference(const pixel_image& a, const pixel_image& b) {
 void exact_seeks_show_the_frame_at_the_time() {
 	constexpr double times[] = {0.0, 0.43, 1.0, 1.61};
 	constexpr double frame_rate = 25;
+	auto frame_start = [&](double time) { return std::floor(time * frame_rate + 1e-6) / frame_rate; };
 	std::vector<shown_frame> software;
 	{
 		fixture f;
 		f.p->set_plugin_settings({{plugin_id, {{"hardware_decoding", "0"}}}});
 		f.open(L"short.mkv");
 		for (double t : times)
-			software.push_back(frame_after_seek(f, t));
+			software.push_back(frame_after_seek(f, t, frame_start(t)));
 	}
 	fixture f;
 	f.open(L"short.mkv");
 	for (size_t i = 0; i < std::size(times); i++) {
-		shown_frame got = frame_after_seek(f, times[i]);
-		double expected_time = std::floor(times[i] * frame_rate + 1e-6) / frame_rate;
+		double expected_time = frame_start(times[i]);
+		shown_frame got = frame_after_seek(f, times[i], expected_time);
 		CHECK(std::fabs(got.time - expected_time) < 1e-6);
 		CHECK(std::fabs(software[i].time - expected_time) < 1e-6);
 		int difference = largest_difference(got.image, software[i].image);
@@ -209,7 +202,7 @@ void repeat_plays_the_same_passes_without_a_gap() {
 	f.p->set_repeat(true);
 	f.output->start_recording();
 	f.open(L"tagged.opus");
-	Sleep(1700);
+	CHECK(test::play_for(*f.output, 1.7));
 	std::vector<float> recorded = f.output->stop_recording();
 	CHECK(f.p->statistics().audio_gaps == 0);
 	size_t start = first_sound(recorded);
@@ -313,7 +306,7 @@ void each_loop_joins_to_the_sample() {
 		f.p->set_repeat(true);
 		f.output->start_recording();
 		f.open(file.name);
-		Sleep(2200);
+		CHECK(test::play_for(*f.output, 2.2));
 		std::vector<float> recording = f.output->stop_recording();
 		std::optional<size_t> offset = find_in_recording(recording, reference, 0);
 		CHECK(offset.has_value());
@@ -331,8 +324,8 @@ void a_seek_into_the_loop_goes_on_looping() {
 	f.p->set_repeat(true);
 	f.output->start_recording();
 	f.p->open(media(L"loop.flac"), double(seek_frame) / output_rate, plugin_id);
-	CHECK(wait_until([&] { return f.p->has_media(); }, 6));
-	Sleep(1500);
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::play_for(*f.output, 1.5));
 	std::vector<float> recording = f.output->stop_recording();
 	std::optional<size_t> offset = find_in_recording(recording, reference, seek_frame);
 	CHECK(offset.has_value());
@@ -347,9 +340,9 @@ void turning_repeat_off_ends_at_the_end_of_the_pass() {
 	f.p->set_repeat(true);
 	f.output->start_recording();
 	f.open(L"loop.flac");
-	Sleep(700); // past the first join, at 0.44 s
+	CHECK(test::play_for(*f.output, 0.7)); // past the first join, at 0.44 s
 	f.p->set_repeat(false);
-	CHECK(wait_until([&] { return f.p->ended(); }, 4));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	Sleep(200);
 	std::vector<float> recording = f.output->stop_recording();
 	std::optional<size_t> offset = find_in_recording(recording, reference, 0);
@@ -387,7 +380,7 @@ void the_audio_track_in_the_users_language_plays() {
 	f.p->set_audio_languages({"jpn"});
 	f.output->start_recording();
 	f.open(L"two_tracks.mka");
-	Sleep(800);
+	CHECK(test::play_for(*f.output, 0.8));
 	std::vector<float> recorded = f.output->stop_recording();
 	CHECK(f.p->title().find(L"[audio 2/2 jpn]") != std::wstring::npos);
 	size_t start = first_sound(recorded);
@@ -445,13 +438,11 @@ void ac3_compression_turns_on_while_playing() {
 	f.p->set_limiter(false);
 	f.p->set_repeat(true);
 	f.p->open(path.wstring(), 0, plugin_id);
-	CHECK(wait_until([&] { return f.p->has_media(); }, 6));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 
 	auto level = [&] {
-		Sleep(300);
-		f.output->start_recording();
-		Sleep(200);
-		return rms(f.output->stop_recording());
+		CHECK(test::play_for(*f.output, 0.3));
+		return rms(test::record(*f.output, 0.2));
 	};
 	double full = level();
 	CHECK(full > 0.05);
@@ -466,19 +457,18 @@ void ac3_compression_turns_on_while_playing() {
 void hardware_decoding_turns_off_while_playing() {
 	fixture f;
 	f.open(L"short.mkv");
-	CHECK(wait_until([&] { return f.p->frame_time() > 0.3; }, 4));
+	CHECK(test::wait_until([&] { return f.p->frame_time() > 0.3; }));
 	f.p->set_plugin_settings({{plugin_id, {{"hardware_decoding", "0"}}}});
 	double previous = f.p->frame_time();
 	bool rising = true;
-	for (int i = 0; i < 80; i++) {
-		Sleep(10);
+	CHECK(test::wait_until([&] {
 		double now = f.p->frame_time();
 		rising = rising && !(now < previous - 1e-6);
 		previous = now;
-	}
+		return now > 0.8;
+	}));
 	CHECK(rising);
-	CHECK(f.p->frame_time() > 0.8);
-	CHECK(wait_until([&] { return !f.p->statistics().gpu_decoding; }, 2));
+	CHECK(test::wait_until([&] { return !f.p->statistics().gpu_decoding; }));
 }
 
 // Encodes an Ogg/Opus file with channel mapping family 2 (1st-order AmbiX, optionally with a
@@ -630,7 +620,7 @@ void ambix_file_reports_order_ordering_and_normalization() {
 		CHECK(ff_layout.nb_channels == (extra_stereo ? 6 : 4));
 
 		// Open through the FFmpeg plugin and verify plugin_media::ambisonic matches FFmpeg
-		plugin_process proc(test::executable_path(), plugins.front().path, timeouts);
+		plugin_process proc(test::executable_path(), plugins.front().path, {});
 		CHECK(proc.start());
 		if (!proc.running())
 			continue;
@@ -668,8 +658,8 @@ void opus_family2_extra_stereo_plays_as_plain_stereo_beside_ambisonics() {
 	fixture f;
 	f.output->start_recording();
 	f.p->open(path.wstring(), 0, plugin_id);
-	CHECK(wait_until([&] { return f.p->has_media(); }, 6));
-	CHECK(wait_until([&] { return f.p->ended(); }, 4));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	Sleep(100);
 	std::vector<float> recorded = f.output->stop_recording();
 
@@ -702,7 +692,7 @@ void opus_family2_extra_stereo_plays_as_plain_stereo_beside_ambisonics() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: ffmpeg_plugin_test <folder of the test media>\n");
 		return 2;

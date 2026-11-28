@@ -10,8 +10,11 @@
 #include "plugins/plugin_host.hpp"
 #include "support/check.hpp"
 #include "support/child_processes.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
+#include "support/played_audio.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 #include "ui_strings.hpp"
 #include "util/png_file.hpp"
 
@@ -22,7 +25,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
-#include <functional>
 #include <memory>
 
 using namespace tegu;
@@ -71,30 +73,6 @@ struct fixture {
 	// Opens a file with the test plugin
 	void open(const wchar_t* name, const char* mode) { p->open(file(name, mode), 0, "tegu_test_plugin"); }
 
-	// Waits until done() holds, and gives up after long enough that only a hang reaches it
-	static bool wait_until(const std::function<bool()>& done) {
-		ULONGLONG give_up = GetTickCount64() + 60000;
-		while (GetTickCount64() < give_up) {
-			if (done())
-				return true;
-			Sleep(10);
-		}
-		return done();
-	}
-
-	// Waits until the output has played the seconds of audio after what it played so far
-	void play_for(double seconds) const {
-		int64_t until = audio->played_frames() + std::llround(seconds * audio->playing_format().sample_rate);
-		CHECK(wait_until([&] { return audio->played_frames() >= until; }));
-	}
-
-	// The next seconds of audio the output plays
-	std::vector<float> record(double seconds) const {
-		audio->start_recording();
-		play_for(seconds);
-		return audio->stop_recording();
-	}
-
 	bool title_has(std::wstring_view text) const { return p->title().find(text) != std::wstring::npos; }
 
 	// Whether the title is the error text for the file with any reason, wherever the text puts the
@@ -116,7 +94,7 @@ uint32_t middle_pixel(const pixel_image& image) {
 uint32_t middle_pixel_after_seek(fixture& f, double time) {
 	f.p->set_paused(true);
 	f.p->seek(time, seek_mode::exact);
-	CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - time) < 0.001; }));
+	CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - time) < 0.001; }));
 	std::wstring path = (f.folder.path / L"frame.png").wstring();
 	CHECK(f.p->save_frame(path));
 	return middle_pixel(read_png(path.c_str()));
@@ -125,7 +103,7 @@ uint32_t middle_pixel_after_seek(fixture& f, double time) {
 // The pixel in the middle of the frame shown at the time, with a new file paused there
 uint32_t middle_pixel_at(fixture& f, const char* mode, double time) {
 	f.open(L"frames.tegutest", mode);
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	return middle_pixel_after_seek(f, time);
 }
 
@@ -160,7 +138,7 @@ void an_idle_plugin_process_stops() {
 
 	// The playing process outlives its idle time
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	ULONGLONG idle_passed = GetTickCount64() + 1000;
 	while (GetTickCount64() < idle_passed) {
 		f.p->stop_idle_plugins();
@@ -169,20 +147,20 @@ void an_idle_plugin_process_stops() {
 	CHECK(test::running_child_processes() == 1);
 
 	f.p->close();
-	CHECK(f.wait_until([&] {
+	CHECK(test::wait_until([&] {
 		f.p->stop_idle_plugins();
 		return test::running_child_processes() == 0;
 	}));
 
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 }
 
 void plays_a_file_through_its_plugin() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
 	CHECK(f.p->handler() == "tegu_test_plugin");
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && field(info->file, ui_string(str::media_info::plugin)) == L"Tegu test plugin");
@@ -195,15 +173,33 @@ void plays_a_file_through_its_plugin() {
 	CHECK(st.video_format == "bgra");
 }
 
+// A plugin that stops decoding for less time than the audio queue holds plays on without a gap, even
+// with blocks too short to fill the queue by themselves
+void a_short_stall_plays_without_a_gap() {
+	fixture f;
+	f.open(L"stall.tegutest", "stall");
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
+	CHECK(f.p->statistics().audio_gaps == 0);
+}
+
+// Without a stream buffer, the queue holds only what the device asks for, and the stall is heard
+void a_stall_longer_than_the_stream_buffer_is_heard() {
+	fixture f;
+	f.p->set_stream_buffer(0);
+	f.open(L"stall.tegutest", "stall");
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
+	CHECK(f.p->statistics().audio_gaps > 0);
+}
+
 void repeat_plays_the_plugins_own_loop() {
 	fixture f;
 	f.p->set_repeat(true);
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 
 	// After the end at 2 s, the plugin goes on at 0.48 s by itself, so the file never ends and the
 	// position falls back into the loop
-	f.play_for(2.7);
+	CHECK(test::play_for(*f.audio, 2.7));
 	CHECK(!f.p->ended());
 	double position = f.p->position();
 	CHECK(position > 0.6 && position < 1.6);
@@ -216,7 +212,7 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 	fixture f;
 	f.p->set_repeat(true);
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] {
+	CHECK(test::wait_until([&] {
 		double position = f.p->position();
 		return position >= 1.7 && position < 1.9;
 	}));
@@ -225,7 +221,7 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 	double position = f.p->position();
 
 	// The file ends at 2 s, and what plays until then is the rest of the tone
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	std::vector<float> heard = f.audio->stop_recording();
 	auto last_sound = std::find_if(heard.rbegin(), heard.rend(), [](float s) { return std::fabs(s) > 1e-4f; });
 	double played = double(heard.rend() - last_sound) / 2 / 48000;
@@ -237,7 +233,7 @@ void a_file_for_a_plugin_the_player_lacks_fails_to_open() {
 	f.p->open(f.file(L"tone.tegutest", "tone"), 0, "missing_plugin", 2);
 	CHECK(f.p->handler().empty());
 	CHECK(f.p->sub_track() == 0);
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"tone.tegutest"), ui_string(str::player::no_plugin))); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"tone.tegutest"), ui_string(str::player::no_plugin))); }));
 	CHECK(!f.title_has(L"FFmpeg"));
 }
 
@@ -246,12 +242,12 @@ void a_file_for_a_plugin_the_player_lacks_fails_to_open() {
 void a_file_no_plugin_claims_fails_to_open() {
 	fixture f;
 	f.p->open(f.file(L"film.mkv", "tone"), 0, "");
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"film.mkv"), ui_string(str::player::no_plugin))); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"film.mkv"), ui_string(str::player::no_plugin))); }));
 	CHECK(!f.title_has(L"FFmpeg"));
 	CHECK(!f.p->has_media());
 
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	CHECK(f.p->handler() == "tegu_test_plugin");
 }
 
@@ -287,8 +283,8 @@ void a_layout_of_the_plugins_own_order_plays_each_channel_on_its_speaker() {
 	fixture f({48000, 6, 0x3f});
 	f.audio->start_recording();
 	f.open(L"surround.tegutest", "speakers_51");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
-	f.play_for(0.5);
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
+	CHECK(test::play_for(*f.audio, 0.5));
 	std::vector<float> heard = f.audio->stop_recording();
 	const double expected[6] = {500, 700, 300, 400, 600, 200};
 	for (size_t c = 0; c < 6; c++) {
@@ -323,8 +319,8 @@ void speaker_layout_override_plays_the_chosen_layout() {
 	f.p->set_conversion(conv);
 	f.audio->start_recording();
 	f.open(L"surround.tegutest", "speakers_51");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
-	f.play_for(0.5);
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
+	CHECK(test::play_for(*f.audio, 0.5));
 	std::vector<float> heard = f.audio->stop_recording();
 	const double expected[6] = {500, 700, 300, 400, 600, 200};
 	for (size_t c = 0; c < 6; c++) {
@@ -339,12 +335,12 @@ void speaker_settings_apply_while_playing() {
 	fixture f({48000, 6, 0x3f});
 	f.p->set_repeat(true);
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
 
 	auto capture = [&](const audio_conversion& conv) {
 		f.p->set_conversion(conv);
-		f.play_for(0.12); // let the active 20 ms buffer drain and pick up the new conversion
-		return f.record(0.2);
+		CHECK(test::play_for(*f.audio, 0.12)); // let the active 20 ms buffer drain and pick up the new conversion
+		return test::record(*f.audio, 0.2);
 	};
 
 	// Default: stereo plays on FL/FR only; FC/LFE/BL/BR stay silent
@@ -385,7 +381,7 @@ void speaker_settings_apply_while_playing() {
 	conv.prevent_clipping = false;
 	conv.subwoofer_crossover = 200;
 	f.p->set_conversion(conv);
-	heard = f.record(0.5);
+	heard = test::record(*f.audio, 0.5);
 	auto median_rms = [&](size_t channel) {
 		constexpr size_t block_frames = 2400;
 		std::vector<double> levels;
@@ -417,12 +413,12 @@ void binaural_layout_skips_virtualization_and_crossfeed() {
 		fixture f({48000, 2, 3});
 		f.p->set_repeat(true);
 		f.open(L"binaural.tegutest", "binaural");
-		CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
+		CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
 
 		auto capture = [&](const audio_conversion& conv) {
 			f.p->set_conversion(conv);
-			f.play_for(0.12);
-			return f.record(0.2);
+			CHECK(test::play_for(*f.audio, 0.12));
+			return test::record(*f.audio, 0.2);
 		};
 
 		audio_conversion virt_on;
@@ -444,12 +440,12 @@ void binaural_layout_skips_virtualization_and_crossfeed() {
 		fixture f({48000, 2, 3});
 		f.p->set_repeat(true);
 		f.open(L"left_only.tegutest", "left_only");
-		CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
+		CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
 
 		auto capture = [&](const audio_conversion& conv) {
 			f.p->set_conversion(conv);
-			f.play_for(0.12);
-			return f.record(0.2);
+			CHECK(test::play_for(*f.audio, 0.12));
+			return test::record(*f.audio, 0.2);
 		};
 
 		audio_conversion virt_on;
@@ -483,17 +479,17 @@ void surround_is_virtualized_without_a_gap() {
 	// Until the set has loaded, the file plays silence. Once it is heard, the set is there, and the
 	// file opens again with statistics of its own.
 	f.open(L"surround.tegutest", "speakers_51");
-	CHECK(f.wait_until([&] { return channel_rms(f.record(0.05), 2, 0) > 0.02; }));
+	CHECK(test::wait_until([&] { return channel_rms(test::record(*f.audio, 0.05), 2, 0) > 0.02; }));
 	f.open(L"surround.tegutest", "speakers_51");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
-	f.play_for(0.12);
-	std::vector<float> virtualized = f.record(0.2);
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
+	CHECK(test::play_for(*f.audio, 0.12));
+	std::vector<float> virtualized = test::record(*f.audio, 0.2);
 	CHECK(f.p->statistics().audio_gaps == 0);
 	CHECK(channel_rms(virtualized, 2, 0) > 0.02 && channel_rms(virtualized, 2, 1) > 0.02);
 
 	f.p->set_conversion({});
-	f.play_for(0.12);
-	std::vector<float> plain = f.record(0.2);
+	CHECK(test::play_for(*f.audio, 0.12));
+	std::vector<float> plain = test::record(*f.audio, 0.2);
 	double difference = 0;
 	size_t count = std::min(plain.size(), virtualized.size());
 	for (size_t i = 0; i < count; i++)
@@ -506,17 +502,26 @@ void surround_is_virtualized_without_a_gap() {
 void the_audio_delay_moves_the_clock_and_video_follows() {
 	fixture f;
 	f.open(L"delay.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media() && f.p->position() > 0.2; }));
+	CHECK(test::wait_until([&] { return f.p->has_media() && f.p->position() > 0.2; }));
 	double before = f.p->position();
 	int64_t start = f.audio->played_frames();
 	f.p->set_audio_delay(0.3);
-	f.play_for(0.6);
+	CHECK(test::play_for(*f.audio, 0.6));
 	double position = f.p->position();
 	double expected = before + double(f.audio->played_frames() - start) / 48000 - 0.3;
 	CHECK(std::fabs(position - expected) < 0.05);
 	if (std::fabs(position - expected) >= 0.05)
 		std::fprintf(stderr, "  position %g, expected %g\n", position, expected);
-	CHECK(std::fabs(f.p->frame_time() - position) < 0.1);
+
+	// A frame decoded late shows late, and the frames after it catch up with the clock. Near the end
+	// the last frame meets the clock anyway, so they have to meet well before.
+	bool follows = false;
+	CHECK(test::wait_until([&] {
+		double now = f.p->position();
+		follows = std::fabs(f.p->frame_time() - now) < 0.1 && now < 1.5;
+		return follows || now >= 1.5;
+	}));
+	CHECK(follows);
 }
 
 // The file's ReplayGain tags set its level while it plays: -6.02 dB halves it, and a preamp that
@@ -526,12 +531,12 @@ void replay_gain_tags_set_the_level_while_playing() {
 	f.p->set_limiter(false);
 	f.p->set_repeat(true);
 	f.open(L"replay_gain.tegutest", "replay_gain");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 15; }));
 
 	auto level = [&](const replay_gain_options& options) {
 		f.p->set_replay_gain(options);
-		f.play_for(0.12);
-		return channel_rms(f.record(0.2), 2, 0);
+		CHECK(test::play_for(*f.audio, 0.12));
+		return channel_rms(test::record(*f.audio, 0.2), 2, 0);
 	};
 	double off = level({});
 	CHECK(off > 0.05);
@@ -548,8 +553,8 @@ void a_channel_of_unknown_position_is_silent() {
 	fixture f;
 	f.audio->start_recording();
 	f.open(L"unknown.tegutest", "unknown_speaker");
-	CHECK(f.wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
-	f.play_for(0.3);
+	CHECK(test::wait_until([&] { return f.p->statistics().audio_decoded > 20; }));
+	CHECK(test::play_for(*f.audio, 0.3));
 	std::vector<float> heard = f.audio->stop_recording();
 	CHECK(!heard.empty() && std::ranges::all_of(heard, [](float s) { return s == 0; }));
 	std::shared_ptr<const media_info> info = f.p->info();
@@ -559,7 +564,7 @@ void a_channel_of_unknown_position_is_silent() {
 void more_than_two_channels_without_speakers_fail_to_open() {
 	fixture f;
 	f.open(L"unnamed.tegutest", "unnamed_6ch");
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::plugin_host::audio_speakers, 6)); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::plugin_host::audio_speakers, 6)); }));
 	CHECK(!f.p->has_media());
 }
 
@@ -575,7 +580,7 @@ void the_users_settings_reach_the_plugin() {
 void a_plugin_without_values_has_its_defaults() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && field(info->file, L"Settings") == L"loud, shape 1, plain, , ");
 }
@@ -595,7 +600,7 @@ void a_settings_change_reaches_the_open_file() {
 void opens_the_sub_track_asked_for() {
 	fixture f;
 	f.p->open(f.file(L"songs.tegutest", "songs"), 0, "tegu_test_plugin", 1);
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	CHECK(f.p->sub_track() == 1);
 	CHECK(f.p->sub_track_count() == 3);
 	std::wstring tagged = format_ui_string(str::media_info::artist_title, std::wstring(L"Another Artist"), std::wstring(L"songs"));
@@ -612,12 +617,12 @@ void opens_the_sub_track_asked_for() {
 void shows_a_sub_tracks_own_cover_art() {
 	fixture f;
 	f.p->open(f.file(L"songs.tegutest", "songs"), 0, "tegu_test_plugin", 1);
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && !info->cover.empty() && info->cover.pixels[0] == 0xff0000ff);
 
 	f.p->open(f.file(L"songs.tegutest", "songs"), 0, "tegu_test_plugin", 0);
-	CHECK(f.wait_until([&] { return f.p->has_media() && f.p->sub_track() == 0; }));
+	CHECK(test::wait_until([&] { return f.p->has_media() && f.p->sub_track() == 0; }));
 	info = f.p->info();
 	CHECK(info && !info->cover.empty() && info->cover.pixels[0] == 0xffff0000);
 	CHECK(info && field(info->tags, L"Artist") == L"Test Artist");
@@ -626,7 +631,7 @@ void shows_a_sub_tracks_own_cover_art() {
 void shows_the_plugins_chapters() {
 	fixture f;
 	f.open(L"chapters.tegutest", "chapters");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	std::vector<info_field> chapters = {{L"0:00", L"Opening"}, {L"0:01", L"Second half"}};
 	CHECK(info && info->chapters == chapters);
@@ -636,18 +641,18 @@ void shows_the_plugins_chapters() {
 void shows_the_name_of_an_audio_track() {
 	fixture f;
 	f.open(L"chapters.tegutest", "chapters");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->cycle_audio_track();
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::audio_track::named_label, 2, 2, std::wstring(L"Higher eng"))); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::audio_track::named_label, 2, 2, std::wstring(L"Higher eng"))); }));
 }
 
 // A length the plugin corrects while the file plays replaces the one it gave at the start
 void a_corrected_length_replaces_the_first() {
 	fixture f;
 	f.open(L"chapters.tegutest", "chapters");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	CHECK(f.p->duration() == 1.0);
-	CHECK(f.wait_until([&] { return f.p->duration() == 2.0; }));
+	CHECK(test::wait_until([&] { return f.p->duration() == 2.0; }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && field(info->file, ui_string(str::media_info::length)) == L"0:02");
 }
@@ -655,7 +660,7 @@ void a_corrected_length_replaces_the_first() {
 void a_file_of_one_track_has_no_sub_tracks() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	CHECK(f.p->sub_track_count() == 0);
 	CHECK(f.p->title() == L"tone " + format_ui_string(str::audio_track::label, 1, 2)); // the plugin's Title tag, and the first of its two tracks
 	CHECK(f.p->info() && f.p->info()->sub_tracks.empty());
@@ -664,14 +669,14 @@ void a_file_of_one_track_has_no_sub_tracks() {
 void shows_the_plugins_cover_art() {
 	fixture f;
 	f.open(L"songs.tegutest", "songs");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && info->cover.width == 16 && info->cover.height == 16);
 	CHECK(info && !info->cover.empty() && info->cover.pixels[0] == 0xffff0000);
 
 	// A file without video shows its cover art in the window
 	std::wstring path = (f.folder.path / L"view.png").wstring();
-	CHECK(f.wait_until([&] { return f.p->save_view(path) && red(middle_pixel(read_png(path.c_str()))) > 200; }));
+	CHECK(test::wait_until([&] { return f.p->save_view(path) && red(middle_pixel(read_png(path.c_str()))) > 200; }));
 	uint32_t pixel = middle_pixel(read_png(path.c_str()));
 	CHECK(green(pixel) < 50 && (pixel & 0xff) < 50);
 }
@@ -679,22 +684,22 @@ void shows_the_plugins_cover_art() {
 void seeks_to_the_frame_at_the_time() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->set_paused(true);
 	f.p->seek(1.5, seek_mode::exact);
 
 	// Frames last 40 ms, and the one from 1.48 s shows at 1.5 s
-	CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - 1.48) < 0.001; }));
+	CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - 1.48) < 0.001; }));
 }
 
 // The seek mode the plugin heard of with the one seek, which it reports as info
 std::wstring seek_mode_heard(fixture& f, seek_mode mode) {
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->set_paused(true);
 	f.p->seek(1.0, mode);
 	std::wstring heard;
-	CHECK(f.wait_until([&] {
+	CHECK(test::wait_until([&] {
 		std::shared_ptr<const media_info> info = f.p->info();
 		heard = info ? field(info->file, L"Seek mode") : L"";
 		return !heard.empty();
@@ -718,7 +723,7 @@ void a_plugin_without_seek_modes_still_seeks() {
 		fixture f;
 		CHECK(seek_mode_heard(f, seek_mode::fast) == L"none");
 
-		CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - 1.0) < 0.001; }));
+		CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - 1.0) < 0.001; }));
 	}
 	SetEnvironmentVariableW(L"TEGU_TEST_NO_SEEK_MODE", nullptr);
 }
@@ -726,7 +731,7 @@ void a_plugin_without_seek_modes_still_seeks() {
 void shows_the_statistics_the_plugin_posts() {
 	fixture f;
 	f.open(L"details.tegutest", "details");
-	CHECK(f.wait_until([&] { return f.p->statistics().bytes_read == 123456; }));
+	CHECK(test::wait_until([&] { return f.p->statistics().bytes_read == 123456; }));
 	playback_statistics st = f.p->statistics();
 	CHECK(st.video_skipped >= 3);
 	CHECK(st.video_decoded >= st.video_shown + 3); // the frames the plugin dropped count as decoded
@@ -737,7 +742,7 @@ void shows_the_statistics_the_plugin_posts() {
 void shows_the_streams_the_plugin_describes_by_index() {
 	fixture f;
 	f.open(L"details.tegutest", "details");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && info->streams.size() == 3);
 	if (!info || info->streams.size() != 3)
@@ -758,19 +763,19 @@ void shows_the_streams_the_plugin_describes_by_index() {
 void a_seek_right_after_opening_plays_from_there() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->seek(1.5, seek_mode::exact);
-	CHECK(f.wait_until([&] { return f.p->frame_time() >= 1.48; }));
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->frame_time() >= 1.48; }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	CHECK(f.p->statistics().video_shown > 0);
 }
 
 void a_seek_after_the_end_shows_the_frame_there() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	f.p->seek(1.5, seek_mode::exact);
-	CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - 1.48) < 0.001; }));
+	CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - 1.48) < 0.001; }));
 }
 
 // Frames drawn on the GPU show as the same frames given in memory do
@@ -796,7 +801,7 @@ void shows_10_bit_frames_drawn_on_the_gpu() {
 void plays_gpu_frames_to_the_end() {
 	fixture f;
 	f.open(L"gpu.tegutest", "gpu_bgra");
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	CHECK(f.p->statistics().video_shown > 0);
 }
 
@@ -804,7 +809,7 @@ void plays_nv12_and_p010_frames_on_the_gpu_to_the_end() {
 	for (const char* mode : {"gpu_nv12", "gpu_p010"}) {
 		fixture f;
 		f.open(L"gpu.tegutest", mode);
-		CHECK(f.wait_until([&] { return f.p->ended(); }));
+		CHECK(test::wait_until([&] { return f.p->ended(); }));
 		CHECK(f.p->statistics().video_shown > 0);
 		CHECK(f.p->statistics().gpu_decoding);
 	}
@@ -813,11 +818,11 @@ void plays_nv12_and_p010_frames_on_the_gpu_to_the_end() {
 void seeks_through_nv12_frames_on_the_gpu() {
 	fixture f;
 	f.open(L"gpu.tegutest", "gpu_nv12");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->set_paused(true);
 	for (double time : {1.0, 0.2, 1.6, 0.0}) {
 		f.p->seek(time, seek_mode::exact);
-		CHECK(f.wait_until([&] { return std::fabs(f.p->frame_time() - time) < 0.001; }));
+		CHECK(test::wait_until([&] { return std::fabs(f.p->frame_time() - time) < 0.001; }));
 	}
 	CHECK(f.p->statistics().video_format == "nv12");
 }
@@ -825,24 +830,24 @@ void seeks_through_nv12_frames_on_the_gpu() {
 void switches_audio_tracks() {
 	fixture f;
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	f.p->cycle_audio_track();
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::audio_track::label, 2, 2)); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::audio_track::label, 2, 2)); }));
 }
 
 void a_refused_file_shows_the_reason() {
 	fixture f;
 	f.open(L"no.tegutest", "fail_open");
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"no.tegutest"), std::wstring(L"the test file says no"))); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"no.tegutest"), std::wstring(L"the test file says no"))); }));
 }
 
 void a_crash_while_opening_is_reported_and_the_next_file_plays() {
 	fixture f;
 	f.open(L"crash.tegutest", "crash_open");
 	std::wstring reason = format_ui_string(str::plugin_process::stopped, std::wstring(L"Tegu test plugin"));
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"crash.tegutest"), reason)); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::player::cant_open, std::wstring(L"crash.tegutest"), reason)); }));
 	f.open(L"tone.tegutest", "tone");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 }
 
 void a_hang_while_opening_is_reported() {
@@ -851,18 +856,18 @@ void a_hang_while_opening_is_reported() {
 	open_soon.open_ms = 2000;
 	f.set_timeouts(open_soon);
 	f.open(L"hang.tegutest", "hang_open");
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::plugin_process::stopped_responding, std::wstring(L"Tegu test plugin"))); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::plugin_process::stopped_responding, std::wstring(L"Tegu test plugin"))); }));
 	CHECK(!f.p->has_media());
 }
 
 void a_crash_while_playing_ends_the_file() {
 	fixture f;
 	f.open(L"late.tegutest", "crash_play");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	std::wstring reason = format_ui_string(str::plugin_process::stopped, std::wstring(L"Tegu test plugin"));
-	CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::player::stopped_playing, std::wstring(L"late.tegutest"), reason)); }));
+	CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::player::stopped_playing, std::wstring(L"late.tegutest"), reason)); }));
 	CHECK(!f.title_is_error(str::player::cant_open, L"late.tegutest"));
-	CHECK(f.wait_until([&] { return f.p->ended(); }));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 }
 
 void a_plugin_that_keeps_crashing_is_left_out() {
@@ -870,14 +875,14 @@ void a_plugin_that_keeps_crashing_is_left_out() {
 	CHECK(f.p->usable_plugins().size() == 1);
 	for (int i = 0; i < 3; i++) {
 		f.open(L"crash.tegutest", "crash_open");
-		CHECK(f.wait_until([&] { return f.title_has(format_ui_string(str::plugin_process::stopped, std::wstring(L"Tegu test plugin"))); }));
+		CHECK(test::wait_until([&] { return f.title_has(format_ui_string(str::plugin_process::stopped, std::wstring(L"Tegu test plugin"))); }));
 	}
 	CHECK(f.p->usable_plugins().empty());
 
 	// No plugin plays the file now
 	f.open(L"tone.tegutest", "tone");
 	CHECK(f.p->handler().empty());
-	CHECK(f.wait_until([&] { return f.title_is_error(str::player::cant_open, L"tone.tegutest"); }));
+	CHECK(test::wait_until([&] { return f.title_is_error(str::player::cant_open, L"tone.tegutest"); }));
 	CHECK(!f.title_has(L"Tegu test plugin"));
 }
 
@@ -885,7 +890,7 @@ void a_plugin_that_keeps_crashing_is_left_out() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: plugin_player_test <folder holding tegu_test_plugin.dll>\n");
 		return 2;
@@ -896,6 +901,8 @@ int wmain(int argc, wchar_t** argv) {
 
 	const test::test_case tests[] = {
 		{"plays_a_file_through_its_plugin", plays_a_file_through_its_plugin},
+		{"a_short_stall_plays_without_a_gap", a_short_stall_plays_without_a_gap},
+		{"a_stall_longer_than_the_stream_buffer_is_heard", a_stall_longer_than_the_stream_buffer_is_heard},
 		{"repeat_plays_the_plugins_own_loop", repeat_plays_the_plugins_own_loop},
 		{"turning_repeat_off_ends_the_pass_that_plays", turning_repeat_off_ends_the_pass_that_plays},
 		{"a_file_for_a_plugin_the_player_lacks_fails_to_open", a_file_for_a_plugin_the_player_lacks_fails_to_open},

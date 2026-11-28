@@ -12,8 +12,10 @@
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
 #include "support/child_processes.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 
 #include <objbase.h>
 
@@ -30,8 +32,12 @@ std::filesystem::path media_folder;
 
 constexpr UINT described_message = WM_APP + 7;
 
-// Short, so the idle plugin process ends during the test
-constexpr plugin_timeouts timeouts = {2000, 1500, 1000, 300};
+// The player's own, with a short idle time, so the idle plugin process ends during the test
+constexpr plugin_timeouts timeouts = [] {
+	plugin_timeouts t;
+	t.idle_ms = 1000;
+	return t;
+}();
 
 // A describer with the test plugin, posting to a hidden window, and a folder for files
 struct fixture {
@@ -64,15 +70,14 @@ struct fixture {
 	// The descriptions once there are as many, with the message they come with
 	std::vector<media_describer::description> wait_for(size_t count) {
 		std::vector<media_describer::description> done;
-		for (int i = 0; i < 500 && done.size() < count; i++) {
+		test::wait_until([&] {
 			MSG msg;
-			if (PeekMessageW(&msg, window, described_message, described_message, PM_REMOVE)) {
+			while (done.size() < count && PeekMessageW(&msg, window, described_message, described_message, PM_REMOVE)) {
 				std::vector<media_describer::description> taken = describer->take();
 				done.insert(done.end(), taken.begin(), taken.end());
-			} else {
-				Sleep(10);
 			}
-		}
+			return done.size() >= count;
+		});
 		return done;
 	}
 };
@@ -124,15 +129,14 @@ void the_plugin_process_ends_when_idle() {
 	f.describer->request(f.test_file(L"a.tegutest", "tone"));
 	CHECK(f.wait_for(1).size() == 1);
 	CHECK(test::running_child_processes() == 1);
-	Sleep(1000);
-	CHECK(test::running_child_processes() == 0);
+	CHECK(test::wait_until([] { return test::running_child_processes() == 0; }));
 }
 
 }
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 3) {
 		std::fprintf(stderr, "usage: media_describer_test <folder holding tegu_test_plugin.dll> <folder of the test media>\n");
 		return 2;

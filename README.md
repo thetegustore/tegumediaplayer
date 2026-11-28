@@ -160,6 +160,9 @@ cmake --build --preset sdk
 ctest --test-dir build --output-on-failure
 ```
 
+To run them as on a busy machine, set `TEGU_TEST_START_DELAY_MS` to delay the start of each plugin
+process and `TEGU_TEST_PAUSE_MS` to stall the test plugins once a second, both in milliseconds.
+
 The `asan` preset builds and runs them with AddressSanitizer:
 
 ```powershell

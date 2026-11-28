@@ -22,6 +22,8 @@
 //   crash_open  crashes while opening
 //   hang_open   stops responding while opening
 //   crash_play  crashes half a second into the audio
+//   stall       the tone in blocks of 64 frames, which stops decoding for 100 ms half a second into
+//               the audio
 //   speakers_51 the tone's audio in 5.1 in an order of its own, BR FC LFE FL BL FR, with channel i at
 //               200 + 100 * i Hz
 //   unknown_speaker
@@ -40,6 +42,8 @@
 
 #include <tegu/plugin.h>
 
+#include "support/test_delays.hpp"
+
 #include <windows.h>
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -55,6 +59,8 @@ namespace {
 constexpr int sample_rate = 48000;
 constexpr int max_channels = 6;
 constexpr uint32_t block_frames = 1024;
+constexpr uint32_t stall_block_frames = 64;
+constexpr DWORD stall_ms = 100;
 
 // The speakers of the modes with other layouts than stereo
 namespace sp = tegu::layouts;
@@ -238,6 +244,7 @@ struct test_file {
 	bool repeat = false;
 	const char* seek_mode = "none"; // what the player last said
 	bool statistics_posted = false;
+	bool stalled = false;     // of the stall mode, whether it has stopped yet
 	uint64_t audio_frame = 0; // the next frame of audio to make
 	int video_frame = 0;      // the next video frame to make
 	std::vector<float> samples;
@@ -400,6 +407,7 @@ void close(void* file) {
 }
 
 int read_audio(void* handle, tegu_audio_block* block) {
+	tegu::test::pause_now_and_then();
 	auto* file = static_cast<test_file*>(handle);
 	uint64_t total = uint64_t(length * sample_rate);
 	if (file->mode == "crash_play" && file->audio_frame >= sample_rate / 2)
@@ -422,9 +430,14 @@ int read_audio(void* handle, tegu_audio_block* block) {
 		file->length_corrected = true;
 	}
 
+	if (file->mode == "stall" && !file->stalled && file->audio_frame >= sample_rate / 2) {
+		file->stalled = true;
+		Sleep(stall_ms);
+	}
+
 	// 440 Hz on the first track and 660 Hz on the second
 	double frequency = file->track == 0 ? 440 : 660;
-	uint32_t frames = uint32_t(std::min<uint64_t>(block_frames, total - file->audio_frame));
+	uint32_t frames = uint32_t(std::min<uint64_t>(file->mode == "stall" ? stall_block_frames : block_frames, total - file->audio_frame));
 	int channels = file->channels;
 	for (uint32_t i = 0; i < frames; i++) {
 		double t = double(file->audio_frame + i) / sample_rate;
@@ -448,6 +461,7 @@ int read_audio(void* handle, tegu_audio_block* block) {
 }
 
 int read_video(void* handle, tegu_video_frame* frame) {
+	tegu::test::pause_now_and_then();
 	auto* file = static_cast<test_file*>(handle);
 	if (file->video_frame >= int(length * frame_rate) && file->repeat)
 		file->video_frame = int(std::lround(loop_start * frame_rate));

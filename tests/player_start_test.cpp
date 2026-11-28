@@ -8,6 +8,7 @@
 #include "plugins/plugin_host.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -21,7 +22,7 @@ using namespace tegu;
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_start_test <media file at least 2 seconds long>\n");
 		return 2;

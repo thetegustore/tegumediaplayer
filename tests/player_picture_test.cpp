@@ -9,6 +9,7 @@
 #include "plugins/plugin_host.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 #include "support/wav_file.hpp"
@@ -101,7 +102,7 @@ void shows_again_once_a_file_closes() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: player_picture_test <media file with video>\n");
 		return 2;

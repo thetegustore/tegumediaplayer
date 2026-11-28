@@ -448,6 +448,7 @@ void plugin_source::receive_audio() {
 
 		// The channels of the media's layout, which a slot of another count doesn't have
 		double time = slot->time;
+		bool starts_pass = slot->loop.looped;
 		bool fits = slot->channels == uint32_t(m_media.channels) && slot->channels > 0;
 		if (fits) {
 			const auto* samples = reinterpret_cast<const float*>(slot + 1);
@@ -459,7 +460,11 @@ void plugin_source::receive_audio() {
 		if (!fits)
 			continue;
 
+		// A pass starts a frame of its own, so the pass before ends between frames, where turning
+		// repeat off ends the media
 		s.stats.audio_decoded++;
+		if (starts_pass && !merger.flush())
+			return;
 		if (!merger.put(frame, serial, time))
 			return;
 	}

@@ -8,6 +8,7 @@
 #include "player/player.hpp"
 #include "plugins/plugin_host.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 
@@ -75,7 +76,7 @@ void plays_a_tone_file() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: sdk_template_test <folder holding my_plugin.dll>\n");
 		return 2;

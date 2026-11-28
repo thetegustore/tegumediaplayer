@@ -10,8 +10,10 @@
 #include "plugins/plugin_host.hpp"
 #include "support/check.hpp"
 #include "support/mod_file.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -19,7 +21,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cwchar>
-#include <functional>
 #include <memory>
 
 using namespace tegu;
@@ -52,14 +53,6 @@ struct fixture {
 		DestroyWindow(window);
 	}
 
-	static bool wait_until(const std::function<bool()>& done, double seconds) {
-		for (int i = 0; i < int(seconds * 100); i++) {
-			if (done())
-				return true;
-			Sleep(10);
-		}
-		return done();
-	}
 };
 
 std::wstring field(const std::vector<info_field>& fields, const wchar_t* name) {
@@ -92,7 +85,7 @@ void plays_a_song_to_its_end() {
 	fixture f;
 	f.p->open(f.song, 0, "openmpt");
 	CHECK(f.p->handler() == "openmpt");
-	CHECK(f.wait_until([&] { return f.p->ended(); }, 10));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	CHECK(f.p->duration() > 0.9 && f.p->duration() < 1);
 
 	std::shared_ptr<const media_info> info = f.p->info();
@@ -106,14 +99,14 @@ void a_file_that_isnt_a_module_is_reported() {
 	std::wstring other = (f.folder.path / L"other.mod").wstring();
 	test::write_text(other, std::string(100, 'A'));
 	f.p->open(other, 0, "openmpt");
-	CHECK(f.wait_until([&] { return f.p->title().find(L"isn't a song libopenmpt can play") != std::wstring::npos; }, 4));
+	CHECK(test::wait_until([&] { return f.p->title().find(L"isn't a song libopenmpt can play") != std::wstring::npos; }));
 }
 
 }
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: openmpt_plugin_test <folder holding openmpt.dll>\n");
 		return 2;

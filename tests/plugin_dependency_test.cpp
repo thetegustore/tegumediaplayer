@@ -9,6 +9,7 @@
 #include "plugins/plugin_host.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 
@@ -60,7 +61,7 @@ void the_plugin_loads_with_the_dll_beside_it() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: plugin_dependency_test <folder holding tegu_test_dependent_plugin>\n");
 		return 2;

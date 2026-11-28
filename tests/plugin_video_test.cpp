@@ -14,8 +14,10 @@
 
 #include "support/check.hpp"
 #include "support/device_host.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 
 #include <tegu/message.h>
 
@@ -78,28 +80,22 @@ struct fixture {
 	}
 
 	// Takes the next frame of the stream from the queue and shows it in the renderer. Returns the
-	// frame's number, or -1 when none comes in time.
-	int show_next_frame(double seconds = 4) {
-		for (int i = 0; i < int(seconds * 100); i++) {
-			if (auto* f = s->video_frames.peek()) {
-				int number = int(std::lround(f->pts * 25));
-				bool current = f->serial == s->video_serial;
-				if (current)
-					r.upload(f->frame, s->rotation);
-				s->video_frames.pop();
-				if (current)
-					return number;
-				continue;
-			}
-			Sleep(10);
+	// frame's number, or -1 once the stream has ended.
+	int show_next_frame() {
+		for (;;) {
+			// The source queues the last frame before it marks the stream finished
+			CHECK(test::wait_until([&] { return s->video_frames.peek() || s->video_finished == s->video_serial; }));
+			auto* f = s->video_frames.peek();
+			if (!f)
+				return -1;
+			int number = int(std::lround(f->pts * 25));
+			bool current = f->serial == s->video_serial;
+			if (current)
+				r.upload(f->frame, s->rotation);
+			s->video_frames.pop();
+			if (current)
+				return number;
 		}
-		return -1;
-	}
-
-	bool wait_until_opened(double seconds = 4) {
-		for (int i = 0; i < int(seconds * 100) && !s->opened; i++)
-			Sleep(10);
-		return s->opened;
 	}
 
 	// The picture the renderer shows, in the window's size
@@ -172,7 +168,7 @@ void gpu_frames_play_through_the_queue_to_the_end() {
 	for (const char* mode : {"gpu_nv12", "gpu_p010"}) {
 		fixture f(mode);
 		int last = -1;
-		for (int number = f.show_next_frame(); number >= 0; number = f.show_next_frame(1)) {
+		for (int number = f.show_next_frame(); number >= 0; number = f.show_next_frame()) {
 			CHECK(number == last + 1);
 			last = number;
 		}
@@ -184,8 +180,7 @@ void gpu_frames_play_through_the_queue_to_the_end() {
 void gpu_frames_are_the_plugins_textures() {
 	fixture f("gpu_nv12");
 	queued_frame<video_frame>* frame = nullptr;
-	for (int i = 0; i < 400 && !(frame = f.s->video_frames.peek()); i++)
-		Sleep(10);
+	CHECK(test::wait_until([&] { return (frame = f.s->video_frames.peek()) != nullptr; }));
 	CHECK(frame && frame->frame.format.gpu && frame->frame.texture && frame->frame.texture_lock);
 	if (!frame || !frame->frame.texture)
 		return;
@@ -226,7 +221,7 @@ void frames_without_frame_info_have_no_peak_and_unspecified_siting() {
 
 void rotation_reaches_the_session() {
 	fixture f("rotated");
-	CHECK(f.wait_until_opened());
+	CHECK(test::wait_until([&] { return f.s->opened.load(); }));
 	CHECK(f.s->rotation == 1);
 }
 
@@ -240,7 +235,7 @@ void wide_pixels_show_wider() {
 
 void a_file_without_rotation_has_none() {
 	fixture f("tone");
-	CHECK(f.wait_until_opened());
+	CHECK(test::wait_until([&] { return f.s->opened.load(); }));
 	CHECK(f.s->rotation == 0);
 }
 
@@ -306,7 +301,7 @@ void formats_the_player_doesnt_read_are_invalid() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: plugin_video_test <folder holding tegu_test_plugin.dll>\n");
 		return 2;

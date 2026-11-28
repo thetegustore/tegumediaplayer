@@ -10,6 +10,7 @@
 
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 
@@ -388,7 +389,7 @@ void a_source_that_cant_be_opened_shows_why() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	formats = test::ffmpeg_export_formats();
 	const test::test_case tests[] = {
 		{"the_file_starts_beside_the_source_with_the_first_formats_extension", the_file_starts_beside_the_source_with_the_first_formats_extension},

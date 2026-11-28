@@ -89,6 +89,7 @@ void every_setting_loads_back() {
 	values.opening = open_action::add;
 	values.video = {upscale_filter::nearest, 300, false, 60};
 	values.audio_device = L"{0.0.0.00000000}.{device}";
+	values.stream_buffer = 500;
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;
@@ -184,11 +185,12 @@ void numbers_out_of_range_come_into_range() {
 	write_text(path, R"({"audio": {"subwoofer_crossover": "off"}})");
 	CHECK(settings_file(path).load().conversion.subwoofer_crossover == 0);
 
-	write_text(path, R"({"audio": {"replay_gain_preamp": 99, "replay_gain_untagged": -99, "audio_delay": -5}})");
+	write_text(path, R"({"audio": {"replay_gain_preamp": 99, "replay_gain_untagged": -99, "audio_delay": -5, "stream_buffer": 99999}})");
 	values = settings_file(path).load();
 	CHECK(values.replay_gain.preamp == replay_gain_range.max);
 	CHECK(values.replay_gain.untagged_gain == replay_gain_range.min);
 	CHECK(values.audio_delay == audio_delay_range.min);
+	CHECK(values.stream_buffer == stream_buffer_range.max);
 }
 
 void default_path_is_in_app_data() {

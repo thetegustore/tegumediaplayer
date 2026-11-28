@@ -469,8 +469,13 @@ void player::set_audio_delay(double seconds) {
 		m_audio_delay = seconds;
 }
 
+void player::set_stream_buffer(double seconds) {
+	if (std::isfinite(seconds) && seconds >= 0)
+		m_stream_buffer = seconds;
+}
+
 double player::audio_frame_seconds() const {
-	return audio_queue_requests * m_audio->largest_request() * m_speed / audio_queue_frames;
+	return std::max(audio_queue_requests * m_audio->largest_request(), m_stream_buffer.load()) * m_speed / audio_queue_frames;
 }
 
 void player::set_audio_languages(std::vector<std::string> languages) {

@@ -500,6 +500,7 @@ void save_keeps_every_setting() {
 	values.opening = open_action::add;
 	values.video = {upscale_filter::nearest, 300, false, 60};
 	values.audio_device = L"{0.0.0.00000000}.{a device that isn't plugged in}";
+	values.stream_buffer = 500;
 	values.volume_step = 2;
 	values.remember_volume = false;
 	values.limiter = false;

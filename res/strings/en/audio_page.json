@@ -5,6 +5,8 @@
 	"output_heading": "Output",
 	"device_label": "Output device",
 	"buffer_label": "Buffer size",
+	"stream_buffer_label": "Stream buffer size",
+	"stream_buffer_help": "Decoded audio the player holds ahead of the output device, so a plugin that stalls for a moment plays on without a gap.",
 	"milliseconds_unit": "milliseconds",
 	"exclusive_mode": "Exclusive mode",
 	"exclusive_mode_help": "Plays with the device to itself, at the file's sample rate and speakers where the device takes them, so the audio reaches it as the file has it. Other programs can't play on the device meanwhile.",

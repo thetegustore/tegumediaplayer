@@ -154,6 +154,7 @@ settings settings_file::load() {
 	read_string(audio, "device", device);
 	v.audio_device = from_utf8(device);
 	read_in_range(audio, "buffer", audio_buffer_range, v.audio_buffer);
+	read_in_range(audio, "stream_buffer", stream_buffer_range, v.stream_buffer);
 	read_in_range(audio, "volume_step", volume_step_range, v.volume_step);
 	read_bool(audio, "remember_volume", v.remember_volume);
 	read_bool(audio, "limiter", v.limiter);
@@ -257,6 +258,7 @@ bool settings_file::save(const settings& v) {
 	json& audio = object_at(document, "audio");
 	audio["device"] = to_utf8(v.audio_device);
 	audio["buffer"] = v.audio_buffer;
+	audio["stream_buffer"] = v.stream_buffer;
 	audio["volume_step"] = v.volume_step;
 	audio["remember_volume"] = v.remember_volume;
 	audio["limiter"] = v.limiter;

@@ -11,8 +11,10 @@
 #include "plugins/plugin_host.hpp"
 #include "support/check.hpp"
 #include "support/org_file.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 #include "ui_strings.hpp"
 #include "util/utf8.hpp"
 
@@ -22,7 +24,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cwchar>
-#include <functional>
 #include <memory>
 
 using namespace tegu;
@@ -64,14 +65,6 @@ struct fixture {
 		DestroyWindow(window);
 	}
 
-	static bool wait_until(const std::function<bool()>& done, double seconds) {
-		for (int i = 0; i < int(seconds * 100); i++) {
-			if (done())
-				return true;
-			Sleep(10);
-		}
-		return done();
-	}
 };
 
 std::wstring field(const std::vector<info_field>& fields, std::wstring_view name) {
@@ -114,7 +107,7 @@ void a_settings_change_is_heard_while_the_song_plays() {
 	test::write_text(bank, std::string(100 * 256 + 42 * 4, '\0'));
 	f.p->set_repeat(true);
 	f.p->open(f.song, 0, "organya");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	auto loudest = [&] {
 		f.audio->start_recording();
 		Sleep(400);
@@ -140,7 +133,7 @@ void plays_with_the_chosen_soundbank() {
 	test::write_text(bank, bytes);
 	f.p->set_plugin_settings({{"organya", {{"soundbank", to_utf8(bank)}}}});
 	f.p->open(f.song, 0, "organya");
-	CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	std::shared_ptr<const media_info> info = f.p->info();
 	CHECK(info && field(info->file, L"Soundbank") == bank);
 }
@@ -149,14 +142,14 @@ void a_soundbank_that_cant_be_read_is_reported() {
 	fixture f;
 	f.p->set_plugin_settings({{"organya", {{"soundbank", to_utf8((f.folder.path / L"missing.wdb").wstring())}}}});
 	f.p->open(f.song, 0, "organya");
-	CHECK(f.wait_until([&] { return f.p->title().find(L"missing.wdb can't be read") != std::wstring::npos; }, 4));
+	CHECK(test::wait_until([&] { return f.p->title().find(L"missing.wdb can't be read") != std::wstring::npos; }));
 }
 
 void plays_a_song_to_its_end() {
 	fixture f;
 	f.p->open(f.song, 0, "organya");
 	CHECK(f.p->handler() == "organya");
-	CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	CHECK(f.p->duration() == 1.6);
 
 	std::shared_ptr<const media_info> info = f.p->info();
@@ -171,7 +164,7 @@ void repeats_from_the_repeat_start_without_a_gap() {
 	fixture f;
 	f.p->set_repeat(true);
 	f.p->open(f.song, 0, "organya");
-	CHECK(f.wait_until([&] { return f.p->has_media(); }, 4));
+	CHECK(test::wait_until([&] { return f.p->has_media(); }));
 	Sleep(2300);
 	CHECK(!f.p->ended());
 	double position = f.p->position();
@@ -183,7 +176,7 @@ void repeats_from_the_repeat_start_without_a_gap() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: organya_plugin_test <folder holding organya.dll>\n");
 		return 2;

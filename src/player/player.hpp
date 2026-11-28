@@ -8,6 +8,7 @@
 #include "player/media_source.hpp"
 #include "player/replay_gain.hpp"
 #include "player/seek_mode.hpp"
+#include "player/stream_buffer.hpp"
 #include "plugins/audio_tap.hpp"
 #include "plugins/file_handlers.hpp"
 #include "plugins/plugin_catalog.hpp"
@@ -164,6 +165,11 @@ public:
 	// the device may give a longer buffer.
 	void set_audio_buffer(double seconds);
 
+	// Holds at least this many seconds of decoded audio ahead of the device, so a plugin that stalls
+	// for less plays on without a gap. A plugin's own settings are heard that much later. A length
+	// that isn't a finite number of 0 or more is ignored.
+	void set_stream_buffer(double seconds);
+
 	// How the audio plays on the device: shared, exclusive or through spatial sound
 	void set_output_mode(output_mode mode);
 
@@ -287,6 +293,7 @@ private:
 	std::atomic<bool> m_muted = false;
 	std::atomic<bool> m_limiter = true;
 	std::atomic<double> m_audio_delay = 0;
+	std::atomic<double> m_stream_buffer = default_stream_buffer_milliseconds / 1000.0;
 	std::atomic<std::shared_ptr<const audio_conversion>> m_audio_conversion{std::make_shared<const audio_conversion>()};
 	std::atomic<std::shared_ptr<const replay_gain_options>> m_replay_gain{std::make_shared<const replay_gain_options>()};
 

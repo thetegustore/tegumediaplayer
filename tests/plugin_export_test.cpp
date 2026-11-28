@@ -8,8 +8,10 @@
 #include "player/player.hpp"
 #include "plugins/plugin_host.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
+#include "support/wait.hpp"
 #include "ui_strings.hpp"
 
 #include <windows.h>
@@ -30,8 +32,6 @@ namespace {
 
 std::filesystem::path plugin_folder;
 
-constexpr plugin_timeouts timeouts = {2000, 1500, 1000};
-
 // A player with the test plugin in a hidden window, and a folder for the files it plays
 struct fixture {
 	HWND window = nullptr;
@@ -43,7 +43,7 @@ struct fixture {
 		p = std::make_unique<player>(window, window, std::make_unique<capture_output>(audio_output::format{48000, 2, 3}));
 		wchar_t executable[MAX_PATH] = {};
 		GetModuleFileNameW(nullptr, executable, MAX_PATH);
-		p->set_plugins(find_plugins(plugin_folder), executable, timeouts);
+		p->set_plugins(find_plugins(plugin_folder), executable, {});
 	}
 
 	~fixture() {
@@ -55,9 +55,7 @@ struct fixture {
 		std::filesystem::path path = folder.path / name;
 		test::write_text(path, std::string("TEGUTEST ") + mode);
 		p->open(path.wstring(), 0, "tegu_test_plugin", sub_track);
-		for (int i = 0; i < 400 && !p->has_media(); i++)
-			Sleep(10);
-		CHECK(p->has_media());
+		CHECK(test::wait_until([&] { return p->has_media(); }));
 	}
 };
 
@@ -286,9 +284,7 @@ void the_audio_track_that_plays_is_the_one_exported() {
 	std::optional<everything> first = read_all(*f.p);
 	f.p->cycle_audio_track();
 	std::wstring label = format_ui_string(str::audio_track::label, 2, 2);
-	for (int i = 0; i < 400 && f.p->title().find(label) == std::wstring::npos; i++)
-		Sleep(10);
-	CHECK(f.p->title().find(label) != std::wstring::npos);
+	CHECK(test::wait_until([&] { return f.p->title().find(label) != std::wstring::npos; }));
 	std::optional<everything> second = read_all(*f.p);
 	if (!first || !second)
 		return;
@@ -305,7 +301,7 @@ void no_file_has_no_export_source() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: plugin_export_test <folder holding tegu_test_plugin.dll>\n");
 		return 2;

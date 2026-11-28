@@ -79,6 +79,7 @@ list(APPEND programs player_small_frames_test)
 # through the SDK's CMake package, as plugins outside this project do.
 tegu_add_plugin(tegu_test_plugin tests/plugins/test_plugin.cpp)
 tegu_target_defaults(tegu_test_plugin)
+target_include_directories(tegu_test_plugin PRIVATE tests)
 target_link_libraries(tegu_test_plugin PRIVATE d3d11)
 set_target_properties(tegu_test_plugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_plugins")
 # A plugin that tries any file, in a folder of its own so the tests above find only the one plugin
@@ -135,6 +136,7 @@ list(APPEND programs ffmpeg_plugin_test)
 # only those
 tegu_add_plugin(tegu_test_visualizer tests/plugins/test_visualizer.cpp)
 tegu_target_defaults(tegu_test_visualizer)
+target_include_directories(tegu_test_visualizer PRIVATE tests)
 target_link_libraries(tegu_test_visualizer PRIVATE d3d11)
 set_target_properties(tegu_test_visualizer PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test_visualizers")
 add_executable(plugin_visualizer_test tests/plugin_visualizer_test.cpp res/app.manifest)

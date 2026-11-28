@@ -3,6 +3,7 @@
 #include "audio/audio_conversion.hpp"
 #include "audio/audio_output.hpp"
 #include "player/replay_gain.hpp"
+#include "player/stream_buffer.hpp"
 #include "plugins/file_handlers.hpp"
 #include "plugins/plugin_settings.hpp"
 #include "video/video_options.hpp"
@@ -46,6 +47,7 @@ struct int_range {
 inline constexpr int_range seek_step_range = {1, 600};
 inline constexpr int_range volume_step_range = {1, 50};
 inline constexpr int_range audio_buffer_range = {10, 1000};
+inline constexpr int_range stream_buffer_range = {0, 2000}; // milliseconds
 inline constexpr int_range sdr_white_range = {80, 500};
 inline constexpr int_range hdr_brightness_range = {10, 200};
 inline constexpr int_range filter_length_range = {resampler::min_zero_crossings, resampler::max_zero_crossings};
@@ -79,6 +81,7 @@ struct settings {
 	// Audio
 	std::wstring audio_device; // endpoint ID, empty for the default device
 	int audio_buffer = default_buffer_milliseconds; // milliseconds of audio the device's buffer holds
+	int stream_buffer = default_stream_buffer_milliseconds; // milliseconds of decoded audio held ahead of the device
 	int volume_step = 5; // percent
 	bool remember_volume = true; // a run starts at the volume and mute of the last, but no louder than 100%
 	bool limiter = true;

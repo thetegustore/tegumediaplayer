@@ -7,9 +7,11 @@
 #include "plugins/plugin_host.hpp"
 #include "support/bundled_plugins.hpp"
 #include "support/check.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 #include "support/wav_file.hpp"
+#include "support/wait.hpp"
 
 #include <windows.h>
 #include <objbase.h>
@@ -17,7 +19,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -64,14 +65,6 @@ struct fixture {
 		DestroyWindow(window);
 	}
 
-	static bool wait_until(const std::function<bool()>& done, double seconds) {
-		for (int i = 0; i < int(seconds * 100); i++) {
-			if (done())
-				return true;
-			Sleep(10);
-		}
-		return done();
-	}
 };
 
 // Frames of the left channel from the first to the last that sounds, louder than a quarter of full
@@ -93,7 +86,7 @@ void the_last_sample_plays_before_the_end() {
 	fixture f;
 	f.audio->start_recording();
 	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
-	CHECK(f.wait_until([&] { return f.p->ended(); }, 4));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	Sleep(200);
 	std::vector<float> heard = f.audio->stop_recording();
 
@@ -108,7 +101,7 @@ void repeat_loops_without_a_gap() {
 	f.p->set_repeat(true);
 	f.audio->start_recording();
 	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
-	CHECK(f.wait_until([&] { return f.p->position() > 0; }, 4)); // the plugin's process starts first
+	CHECK(test::wait_until([&] { return f.p->position() > 0; })); // the plugin's process starts first
 	Sleep(1700);
 	std::vector<float> heard = f.audio->stop_recording();
 	CHECK(!f.p->ended());
@@ -136,7 +129,7 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 	f.p->open(f.file, 0, test::ffmpeg_plugin_id);
 	Sleep(1200);
 	f.p->set_repeat(false);
-	CHECK(f.wait_until([&] { return f.p->ended(); }, 6));
+	CHECK(test::wait_until([&] { return f.p->ended(); }));
 	Sleep(200);
 	std::vector<float> heard = f.audio->stop_recording();
 
@@ -152,7 +145,7 @@ void turning_repeat_off_ends_the_pass_that_plays() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
 		return 1;
 	const test::test_case tests[] = {

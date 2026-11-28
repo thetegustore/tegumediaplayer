@@ -10,6 +10,7 @@
 
 #include "support/check.hpp"
 #include "support/device_host.hpp"
+#include "support/plugin_host_process.hpp"
 #include "support/run.hpp"
 #include "support/temporary_folder.hpp"
 
@@ -166,7 +167,7 @@ void gpu_frames_without_a_device_fail_to_open() {
 
 int wmain(int argc, wchar_t** argv) {
 	if (argc >= 2 && std::wcscmp(argv[1], plugin_host_argument) == 0)
-		return run_plugin_host(argc - 2, argv + 2);
+		return test::run_plugin_host(argc - 2, argv + 2);
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: plugin_source_device_test <folder holding tegu_test_plugin.dll>\n");
 		return 2;

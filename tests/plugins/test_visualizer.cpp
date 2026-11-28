@@ -9,6 +9,8 @@
 
 #include <tegu/plugin.h>
 
+#include "support/test_delays.hpp"
+
 #include <windows.h>
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -49,6 +51,7 @@ void close(void* visualizer) {
 }
 
 int render(void* visualizer, const tegu_visualizer_frame* frame) {
+	tegu::test::pause_now_and_then();
 	auto* v = static_cast<test_visualizer*>(visualizer);
 	v->pictures++;
 	switch (v->settings->mode) {
